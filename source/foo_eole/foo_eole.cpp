@@ -6,6 +6,7 @@
 //  * "Spatial audio" DSP for headphones or speakers
 //  * icon next to the clock
 //  * look of the popup menus
+//  * runs the visualizations of the Windows Media Player in a process of its own (originals.h)
 //  * window icon from <profile>\themes\eole\img\eole.ico
 // The interface declarations below follow the foobar2000 SDK (c) Peter Pawlowski, see sdk-license.txt.
 // Built with clang for the MSVC C++ ABI, without a C++ runtime: no exceptions, no RTTI, no static constructors.
@@ -565,6 +566,7 @@ static void __stdcall applyIcon(HWND, unsigned, uintptr_t timer, DWORD) {
 #include "tray.h"
 #include "menus.h"
 #include "tips.h"
+#include "originals.h"
 
 struct commands final : mainmenu_commands {
 	STATIC_SERVICE(id_menu)
@@ -717,7 +719,7 @@ struct about final : componentversion {
 	STATIC_SERVICE(id_version)
 	void get_file_name(string_base& out) override { put(out, g_file); }
 	void get_component_name(string_base& out) override { put(out, "Eole companion"); }
-	void get_component_version(string_base& out) override { put(out, "1.8"); }
+	void get_component_version(string_base& out) override { put(out, "1.9"); }
 	void get_about_message(string_base& out) override { put(out, "Karaoke, song transitions, equalizer, spatial audio, menus, tray and window icon for the Eole theme.\nKaraoke removes what both speakers share, so it needs stereo music. Backing vocals and echo stay."); }
 };
 

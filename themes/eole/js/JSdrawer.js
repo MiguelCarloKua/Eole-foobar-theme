@@ -2231,8 +2231,9 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		return !darkScene() ? base : nowPlaying ? shade(base, swirls() ? 0.3 : 0.2) : RGB(12, 12, 14);
 	}
 	var pcm = null;
-	function soundWave() { // the samples that are heard right now, left and right in turn, or null
-		try { var chunk = fb.GetAudioChunk(0.03); pcm = chunk && chunk.Data ? typeof chunk.Data.toArray == "function" ? chunk.Data.toArray() : chunk.Data : null; if(pcm && chunk.ChannelCount != 2) { var n = chunk.ChannelCount || 1, two = []; for(var i = 0; i + n <= pcm.length; i += n) two.push(pcm[i], pcm[i + (n > 1 ? 1 : 0)]); pcm = two; } } catch(e) { pcm = null; }
+	var pcmRate = 44100;
+	function soundWave(length) { // the samples that are heard right now, left and right in turn, or null
+		try { var chunk = fb.GetAudioChunk(length || 0.03); if(chunk) pcmRate = chunk.SampleRate || 44100; pcm = chunk && chunk.Data ? typeof chunk.Data.toArray == "function" ? chunk.Data.toArray() : chunk.Data : null; if(pcm && chunk.ChannelCount != 2) { var n = chunk.ChannelCount || 1, two = []; for(var i = 0; i + n <= pcm.length; i += n) two.push(pcm[i], pcm[i + (n > 1 ? 1 : 0)]); pcm = two; } } catch(e) { pcm = null; }
 		return pcm && pcm.length > 128 ? pcm : null;
 	}
 	/* ---------- moving pictures ----------
@@ -2274,9 +2275,48 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		pic.jobs[job.key] = {done: done, lost: lost};
 		return true;
 	}
+	/* The originals of the Windows Media Player, when this PC has them. The component runs them in a process of their own, which ends by itself. */
+	var ORIGINALS = {alchemy: 0, wmpbars: 1, battery: 2}, originals = {on: window.GetProperty("LYRICS originals", true), folder: fb.ProfilePath + "wsh-data\\eole-visual", info: null, alive: 0, started: 0, tries: 0, looks: {}};
+	function originalOf() {
+		if(!originals.on || !(backdrop in ORIGINALS) || !pic.worker) return null;
+		var now = Date.now();
+		if(now - originals.alive > 3000 && now - originals.started > 7000 && originals.tries < 3) {
+			originals.started = now;
+			originals.tries++;
+			try {
+				utils.CreateFolder(fb.ProfilePath + "wsh-data");
+				utils.CreateFolder(originals.folder);
+				utils.Run("rundll32.exe", "\"" + fb.ProfilePath + "user-components-x64\\foo_eole\\foo_eole.dll\",EoleVisual " + originals.folder + "|" + window.ID, "", "open", 0, false);
+			} catch(e) { originals.tries = 9; console.log("Eole originals: " + e); }
+		}
+		var look = originals.looks[backdrop];
+		if(look === undefined) look = originals.looks[backdrop] = window.GetProperty("LYRICS look " + backdrop, -1);
+		return {folder: originals.folder, kind: ORIGINALS[backdrop], preset: look, state: fb.IsPlaying ? fb.IsPaused ? 1 : 2 : 0, rate: pcmRate};
+	}
+	function heardOriginal(info) {
+		if(!info) return;
+		if(info.alive) { originals.alive = Date.now(); if(originals.alive - originals.started > 60000) originals.tries = 0; } // one that keeps failing is left alone after the third time
+		originals.info = info;
+	}
+	function endOriginals() { // before an update, so that its file can be replaced
+		if(Date.now() - originals.alive > 30000 || typeof EoleOriginals != "function") return;
+		originals.on = false;
+		try { new EoleOriginals().tell({folder: originals.folder, kind: 0, preset: -1, state: 0, rate: 44100}, 16, 16, null, true); } catch(e) {}
+	}
+	function originalItems() { // the end of the menu
+		if(!painter()) return [];
+		var list = [{line: true}, {label: "Use the originals of Windows", mark: originals.on, run: function() { originals.on = !originals.on; originals.tries = 0; originals.started = 0; window.SetProperty("LYRICS originals", originals.on); window.Repaint(); }}], i = originals.info, kind = ORIGINALS[backdrop];
+		if(!originals.on || kind === undefined || !i) return list;
+		if(i.alive && i.kind == kind && i.lit) {
+			var names = [], set = function(n) { return function() { originals.looks[backdrop] = n; window.SetProperty("LYRICS look " + backdrop, n); }; };
+			try { names = utils.ReadTextFile(originals.folder + "\\looks.txt", 65001).split(/\r?\n/).slice(1); } catch(e) {}
+			if(i.presets > 1) list.push({label: "Look", sub: names.slice(0, i.presets).map(function(n, k) { return {label: n || "Look " + (k + 1), mark: i.preset == k, run: set(k)}; })});
+		} else if(Date.now() - originals.started > 4000) list.push({label: "Not usable here, similar one shown (" + (i.alive ? i.stage + ", " + (i.result >>> 0).toString(16) + ", " + i.way : "not started") + ")", off: true});
+		return list;
+	}
 	function askPicture(r) {
 		if(pic.busy || !painter()) return;
-		var data = backdrop == "scope" || swirls() ? soundWave() : null, m = {type: "frame", kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, unit: EoleScaling.scale(100) / 100, now: Date.now()};
+		var original = originalOf(), data = original ? soundWave(0.055) : backdrop == "scope" || swirls() ? soundWave() : null, m = {type: "frame", original: original, kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, unit: EoleScaling.scale(100) / 100, now: Date.now()};
 		if(m.w < 8 || m.h < 8) return;
 		pic.asked = Date.now();
 		pic.busy = true;
@@ -2285,6 +2325,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function gotPicture(d) {
 		pic.busy = false;
+		heardOriginal(d.original);
 		pic.raw = d.image.CreateRawBitmap();
 		sweep(d.w * d.h * 8);
 		pic.w = d.w; pic.h = d.h; pic.kind = d.kind; pic.back = d.back;
@@ -2348,7 +2389,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		ink = plainInk;
 		bx -= s + px(6);
 		var at = bx;
-		button("l-spec", "Backdrop", function() { var pick = function(b) { return {label: b[1].replace("Media Player: ", ""), mark: backdrop == b[0], run: function() { setBackdrop(b[0]); }}; }, wm = backdrops.filter(function(b) { return /^Media/.test(b[1]); }); openMenu([{label: "Behind the lyrics", off: true}].concat(backdrops.slice(0, 2).map(pick), [{label: "Windows Media Player", mark: wm.some(function(b) { return b[0] == backdrop; }), sub: wm.map(pick)}], backdrops.slice(6).map(pick)), at + s - px(200), y + s + px(6)); });
+		button("l-spec", "Backdrop", function() { var pick = function(b) { return {label: b[1].replace("Media Player: ", ""), mark: backdrop == b[0], run: function() { setBackdrop(b[0]); }}; }, wm = backdrops.filter(function(b) { return /^Media/.test(b[1]); }); openMenu([{label: "Behind the lyrics", off: true}].concat(backdrops.slice(0, 2).map(pick), [{label: "Windows Media Player", mark: wm.some(function(b) { return b[0] == backdrop; }), sub: wm.map(pick).concat(originalItems())}], backdrops.slice(6).map(pick)), at + s - px(200), y + s + px(6)); });
 		[12.5, 19].forEach(function(m) { var last = null; for(var i = 0; i <= 14; i++) { var p = [9 + i, m + 2.6 * Math.sin(i * 0.45 + (m > 15 ? 0.9 : 0))]; if(last) line(last[0], last[1], p[0], p[1]); last = p; } });
 		gr.SetSmoothingMode(0);
 		var lw = hint ? gr.CalcTextWidth(hint, fonts.small) + px(6) : 0;
@@ -6060,7 +6101,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 24, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 25, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
@@ -6164,6 +6205,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			var run = utils.Run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script, "-Zip", zip, "-Dir", bare(fb.ProfilePath), "-Exe", bare(fb.FoobarPath) + "\\foobar2000.exe", "-Log", log].concat(sum ? ["-Sum", sum] : []), UPDATE_DIR, "open", 0, false);
 			if(run && run.OK === false) throw new Error("not started");
 		} catch(e) { news.said = "Windows PowerShell could not be started."; console.log("Eole update: " + e); window.Repaint(); return; }
+		endOriginals();
 		news.busy = "Closing foobar2000";
 		window.Repaint();
 		setTimeout(function() { fb.Exit(); }, 600);

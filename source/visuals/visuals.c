@@ -51,6 +51,9 @@ EXPORT(blob) void blob(float cx, float cy, float rad, float r, float g, float b,
 	}
 }
 static const float grain[4][4] = {{-.47f, .03f, -.34f, .16f}, {.28f, -.22f, .41f, -.09f}, {-.28f, .22f, -.41f, .09f}, {.47f, -.03f, .34f, -.16f}};
+EXPORT(taken) void taken(const u32* p) { // a picture that comes from elsewhere, as the small one
+	V k = wasm_f32x4_splat(1 / 255.f); for (int i = 0; i < bw * bh; i++) A[i] = wasm_f32x4_mul(wasm_f32x4_convert_i32x4(wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_i32x4_splat(p[i] & 0xFFFFFF)))), k);
+}
 // The small picture in its full size. spots: room for W ints and W floats, line: room for bw vectors.
 EXPORT(grown) void grown(int* spots, V* line, float r, float g, float b, float strong) {
 	float* part = (float*)(spots + W); V back = wasm_f32x4_make(b, g, r, 255), s = wasm_f32x4_splat(255 * strong);

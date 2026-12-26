@@ -155,6 +155,16 @@ function EoleVisuals(bytes) {
 		sheet(w, h, m.back, 0);
 		for(var i = 0; i < n; i++) { var left = Math.round(i * step), tall = Math.round(m.levels[i] * high); X.box(left + (gap >> 1), h - tall, Math.round((i + 1) * step) - left - gap, tall, 0xFFFFFF, Math.round(256 * (0.06 + 0.09 * m.levels[i]))); }
 	}
+	this.given = function(m, small, sw, sh) { // a picture of one of the originals of Windows, in the size of the view
+		this.size(m.w, m.h);
+		if(S.w != sw || S.h != sh || S.kind != "given") { X.layers(room("a", sw * sh * 16), room("b", sw * sh * 16), sw, sh); S.w = sw; S.h = sh; S.kind = "given"; }
+		var at = room("small", sw * sh * 4), b = rgb(m.back);
+		new Uint8Array(memory.buffer, at, sw * sh * 4).set(small.subarray(0, sw * sh * 4));
+		X.taken(at);
+		X.grown(room("spots", m.w * 8), room("line", (sw + 1) * 16), b[0] * 0.35, b[1] * 0.35, b[2] * 0.35, m.words ? 0.5 : 1);
+		return this.copy();
+	};
+	this.plain = function(m) { this.size(m.w, m.h); sheet(m.w, m.h, m.back, 0); return this.copy(); };
 	this.frame = function(m) { // m: kind, w, h, back, levels, pcm, words, unit, now
 		var dt = Math.min(0.12, Math.max(0, (m.now - S.last) / 1000));
 		S.last = m.now;
@@ -192,8 +202,50 @@ function EoleFlow(v, m) {
 	X.card(t[0], t[1], back ? t[2] : t[1], cx, cy, f, 0, 0.5 * wide * Math.abs(Math.sin(a)), Math.sin(a), Math.cos(a), wide, high, a > 0 ? 0 : dark, a > 0 ? dark : 0, 0.3 * (1 - k), 0, m.w, m.back);
 	return seen;
 }
+/* The originals of the Windows Media Player run in a process of their own (originals.h of the component). This writes down for it what is
+   playing, and reads the picture it has made last. m.original: folder, kind 0..2, preset, state, rate. */
+function EoleOriginals() {
+	var turn = Math.floor(Date.now() / 10) % 1000000000, sound = new Uint8Array(4136), view = new DataView(sound.buffer), heads = [new Uint8Array(64), new Uint8Array(64)], pixels = null, now = {turn: -1, seen: 0}, kind = -1, since = 0, real = new Float32Array(2048), imaginary = new Float32Array(2048);
+	function bands(pcm, side, step, to) { // how loud each of 1024 frequencies is, 0..255
+		var N = 2048, i, j, k, n, n2 = pcm.length / 2;
+		for(i = 0, j = 0; i < N; i++) { var at = i * step; real[j] = at < n2 ? pcm[2 * at + side] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)) : 0; imaginary[j] = 0; for(k = N >> 1; j & k; k >>= 1) j ^= k; j |= k; }
+		for(n = 2; n <= N; n <<= 1) for(k = 0; k < n >> 1; k++) {
+			var a = -2 * Math.PI * k / n, c = Math.cos(a), s = Math.sin(a);
+			for(i = k; i < N; i += n) { j = i + (n >> 1); var x = real[j] * c - imaginary[j] * s, y = real[j] * s + imaginary[j] * c; real[j] = real[i] - x; imaginary[j] = imaginary[i] - y; real[i] += x; imaginary[i] += y; }
+		}
+		for(i = 0; i < 1024; i++) sound[to + i] = Math.max(0, Math.min(255, (20 * Math.log10(Math.sqrt(real[i] * real[i] + imaginary[i] * imaginary[i]) / (N / 4) + 1e-9) + 72) / 72 * 255));
+	}
+	this.tell = function(o, w, h, pcm, stop) {
+		[0x534C5645, ++turn, w, h, o.kind, o.preset, o.state, stop ? 1 : 0].forEach(function(v, i) { view.setInt32(4 * i, v, true); });
+		view.setBigInt64(32, BigInt(Date.now()) * 10000n, true);
+		if(pcm && !stop) {
+			var step = o.rate > 60000 ? 2 : 1, n = pcm.length / 2;
+			for(var side = 0; side < 2; side++) { bands(pcm, side, step, 40 + 1024 * side); for(var i = 0; i < 1024; i++) sound[2088 + 1024 * side + i] = i * step < n ? Math.max(0, Math.min(255, Math.round(128 + 127 * pcm[2 * i * step + side]))) : 128; }
+		} else sound.fill(0, 40, 2088).fill(128, 2088);
+		utils.WriteBinaryFile(o.folder + "\\sound.bin", sound);
+	};
+	this.newest = function(o) { // {turn, w, h, kind, presets, preset, stage, result, way, lit, data} or null
+		var files = heads.map(function(head, i) { var f = null; try { f = utils.OpenBinaryReader(o.folder + "\\picture" + i + ".bin"); if(f && f.Read(head) < 64) { f.Close(); f = null; } } catch(e) { f = null; } return f; });
+		var info = heads.map(function(head, i) { var v = new DataView(head.buffer); return files[i] && v.getUint32(0, true) == 0x534C5645 ? ["turn", "w", "h", "kind", "presets", "preset", "stage", "result", "way", "lit"].reduce(function(all, n, k) { all[n] = v.getInt32(4 + 4 * k, true); return all; }, {}) : null; });
+		var best = info[0] && (!info[1] || info[0].turn > info[1].turn) ? 0 : 1, d = info[best];
+		if(d && d.w > 0 && d.h > 0) { var size = d.w * d.h * 4; if(!pixels || pixels.length < size) pixels = new Uint8Array(size); if(files[best].Read(pixels, 0, size) == size) d.data = pixels; }
+		files.forEach(function(f) { try { if(f) f.Close(); } catch(e) {} });
+		return d;
+	};
+	this.frame = function(v, m) { // the picture, and how it goes; without a picture the own version takes over
+		var o = m.original, small = Math.min(1, 960 / m.w, 960 / m.h), w = Math.max(16, Math.round(m.w * small)), h = Math.max(16, Math.round(m.h * small)), t = Date.now();
+		if(o.kind != kind) { kind = o.kind; since = t; now = {turn: -1, seen: 0}; }
+		this.tell(o, w, h, m.pcm);
+		var d = this.newest(o);
+		if(d && d.turn != now.turn) { d.seen = t; now = d; }
+		var info = {kind: now.kind, stage: now.stage, result: now.result, way: now.way, lit: now.lit, presets: now.presets, preset: now.preset, alive: t - now.seen < 1500};
+		if(info.alive && now.kind == kind && now.lit && now.data) return [v.given(m, now.data, now.w, now.h), info];
+		if(t - since < 3000 && !(info.alive && now.kind == kind && now.result < 0)) return [v.plain(m), info]; // it is just starting
+		return [null, info];
+	};
+}
 if(typeof window === "undefined") { // the background thread
-	var visuals = null, used = 0, clearTimer = 0, clear = function() { clearTimer = 0; used = 0; try { CollectGarbage(); } catch(e) {} };
+	var visuals = null, originals = null, used = 0, clearTimer = 0, clear = function() { clearTimer = 0; used = 0; try { CollectGarbage(); } catch(e) {} };
 	onmessage = function(e) {
 		var m = e.data, image;
 		if(m.image) { // the large originals are not needed again
@@ -202,7 +254,12 @@ if(typeof window === "undefined") { // the background thread
 		}
 		try {
 			if(m.type == "start") visuals = new EoleVisuals(m.bytes);
-			else if(m.type == "frame") { image = visuals.frame(m); postMessage({type: "frame", image: image, w: m.w, h: m.h, kind: m.kind, back: m.back}, [image]); }
+			else if(m.type == "frame") {
+				var made = null, info = null;
+				if(m.original) try { if(!originals) originals = new EoleOriginals(); made = originals.frame(visuals, m); info = made[1]; made = made[0]; } catch(e) { info = {stage: 0, result: 0, why: String(e)}; }
+				image = made || visuals.frame(m);
+				postMessage({type: "frame", image: image, w: m.w, h: m.h, kind: m.kind, back: m.back, original: info, own: !made}, [image]);
+			}
 			else if(m.type == "small") { // any other cover
 				var least = Math.min(m.image.Width, m.image.Height);
 				image = (m.image.Width == m.image.Height ? m.image : m.image.Clone(Math.floor((m.image.Width - least) / 2), Math.floor((m.image.Height - least) / 2), least, least)).Resize(m.size, m.size, 7);
