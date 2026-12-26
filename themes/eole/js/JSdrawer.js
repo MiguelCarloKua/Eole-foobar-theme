@@ -6047,7 +6047,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(news.found && !news.busy) button("upd", "Version " + news.found.version + " is available", "You have version " + VERSION + ". Found in " + news.found.from + ".", "Update", askUpdate);
 		else button("upd", "Eole new look, version " + VERSION, news.busy ? news.busy + "\u2026" : news.said || (news.repo ? "Looks in your Downloads folder and at github.com/" + news.repo + "." : "Looks for a newer eole-new-look zip in your Downloads folder."), "Check now", function() { lookForUpdate(true); });
 		option("upauto", "Check by itself", "Once a day. Nothing is installed without your click.", news.auto, function() { news.auto = !news.auto; window.SetProperty("UPDATE automatic", news.auto); window.Repaint(); });
-		button("uprepo", "GitHub repository", news.repo || "Not set. Releases there can then be installed from here.", news.repo ? "Change" : "Set", askRepository);
+		button("uprepo", "GitHub repository", news.repo || "Not set. New versions there can then be installed from here.", news.repo ? "Change" : "Set", askRepository);
 
 		section("foobar2000");
 		button("pref", "Preferences", "Output device, file types, shortcuts and components. This is foobar2000's own window.", "Open", function() { fb.RunMainMenuCommand("File/Preferences"); });
@@ -6082,9 +6082,19 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		utils.CreateFolder(fb.ProfilePath + "wsh-data");
 		utils.CreateFolder(UPDATE_DIR);
 		try {
-			runHidden("curl.exe", ["--silent", "--show-error", "--location", "--connect-timeout", "15", "--max-time", "40", "--header", "Accept: application/vnd.github+json", "--output", "release.json", "--write-out", "%{http_code}", GITHUB + "repos/" + news.repo + "/releases/latest"], UPDATE_DIR, 60000, function(ok, code) {
-				if(!ok) { done("GitHub could not be reached."); return; }
-				if(!/200\s*$/.test(code)) { done(/404\s*$/.test(code) ? "There is no public release at github.com/" + news.repo + "." : "GitHub did not answer as expected."); return; }
+			var read = function(file, url, then) { runHidden("curl.exe", ["--silent", "--show-error", "--location", "--connect-timeout", "15", "--max-time", "40", "--output", file, "--write-out", "%{http_code}", url], UPDATE_DIR, 60000, function(ok, code) { then(ok ? (/(\d{3})\s*$/.exec(code) || [])[1] : ""); }); }, place = GITHUB_RAW + news.repo + "/new-look/updates/";
+			read("latest.json", place + "latest.json", function(code) { // a small file that names the newest version and its zip
+				if(code == "404") { read("release.json", GITHUB + "repos/" + news.repo + "/releases/latest", releases); return; }
+				if(code != "200") { done(code ? "GitHub did not answer as expected." : "GitHub could not be reached."); return; }
+				try {
+					var l = JSON.parse(utils.ReadTextFile(UPDATE_DIR + "latest.json")), n = versionOf(l.file);
+					if(!/^eole-new-look-\d+\.zip$/.test(l.file) || !/^[0-9a-f]{64}$/i.test(l.sha256)) throw new Error("incomplete");
+					if(better(n)) news.found = {version: n, url: place + l.file, size: Number(l.size) || 0, sum: l.sha256, from: "github.com/" + news.repo};
+					done("");
+				} catch(e) { done("The answer of GitHub could not be read."); }
+			});
+			var releases = function(code) {
+				if(code != "200") { done(code == "404" ? "There are no updates at github.com/" + news.repo + "." : code ? "GitHub did not answer as expected." : "GitHub could not be reached."); return; }
 				try {
 					JSON.parse(utils.ReadTextFile(UPDATE_DIR + "release.json")).assets.forEach(function(a) {
 						var n = versionOf(a.name);
@@ -6092,10 +6102,10 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 					});
 					done("");
 				} catch(e) { done("The answer of GitHub could not be read."); }
-			});
+			};
 		} catch(e) { done("The search could not start."); }
 	}
-	var GITHUB = "https://api.github.com/", GITHUB_FILES = "https://github.com/";
+	var GITHUB = "https://api.github.com/", GITHUB_RAW = "https://raw.githubusercontent.com/", GITHUB_FILES = "https://github.com/";
 	function askUpdate() {
 		var f = news.found;
 		if(!f) return;
@@ -6166,7 +6176,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(news.auto) { var said = news.said; lookForUpdate(false, !news.repo || Date.now() - Number(window.GetProperty("UPDATE looked", "0")) < 20 * 3600000); if(said) news.said = said; }
 	}, 9000);
 	function askRepository() {
-		openForm({title: "Updates from GitHub", note: "The repository whose releases carry the eole-new-look zips. Only install updates from a repository you trust, they can run on your computer.", ok: "Save", fields: [{id: "repo", label: "Owner and name", text: news.repo, hint: "owner/repository", most: 140}], done: function(v) {
+		openForm({title: "Updates from GitHub", note: "The repository that carries the eole-new-look zips. Only install updates from a repository you trust, they can run on your computer.", ok: "Save", fields: [{id: "repo", label: "Owner and name", text: news.repo, hint: "owner/repository", most: 140}], done: function(v) {
 			var m = v.repo.replace(/^https?:\/\/(www\.)?github\.com\//i, "").replace(/(\.git)?\/*$/, "");
 			if(m && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9_.-]{1,100}$/.test(m)) return "It should look like owner/repository.";
 			news.repo = m;
