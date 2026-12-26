@@ -51,6 +51,28 @@ EXPORT(blob) void blob(float cx, float cy, float rad, float r, float g, float b,
 	}
 }
 static const float grain[4][4] = {{-.47f, .03f, -.34f, .16f}, {.28f, -.22f, .41f, -.09f}, {-.28f, .22f, -.41f, .09f}, {.47f, -.03f, .34f, -.16f}};
+/* ---- soft clouds of colour, water and other fields ---- */
+static float dice[1024]; static int thrown;
+static inline float at_random(int x, int y) { return dice[(x * 57 + y * 131 + (x * y & 7)) & 1023]; }
+static float cloud(float x, float y) { // smooth noise, 0..1
+	int ix = down(x), iy = down(y); float fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+	float a = at_random(ix, iy), b = at_random(ix + 1, iy), c = at_random(ix, iy + 1), d = at_random(ix + 1, iy + 1); a += (b - a) * fx; c += (d - c) * fx; return a + (c - a) * fy;
+}
+// colours: b g r 0 each, from low to high. drops: x, y (in heights), radius, strength, for rings that run over it
+EXPORT(field) void field(float t, float scale, float bend, float hard, const V* colours, int count, const float* drops, int many, float rings) {
+	if (!thrown) { unsigned n = 7919; for (int i = 0; i < 1024; i++) { n = n * 1664525 + 1013904223; dice[i] = (n >> 8 & 0xFFFF) / 65535.f; } thrown = 1; }
+	for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) {
+		float u = (float)x / bh, v = (float)y / bh, push = 0;
+		for (int i = 0; i < many; i++) {
+			const float* p = drops + 4 * i; float dx = u - p[0], dy = v - p[1], d = root(dx * dx + dy * dy) - p[2], k = 1 - (d < 0 ? -d : d) * rings; if (k <= 0) continue;
+			float s = d * rings * 1.5f; push += p[3] * k * k * (s > 0 ? 1 - s * s : 1 - s * s) ;
+		}
+		float a = cloud(u * scale + t * 0.23f, v * scale - t * 0.11f), b = cloud(u * scale * 1.3f - t * 0.17f + 31, v * scale * 1.3f + t * 0.19f + 7);
+		float c = cloud(u * scale + bend * a + 3 + t * 0.07f, v * scale + bend * b + 17), e = cloud(u * scale * 2.3f + bend * b, v * scale * 2.3f + bend * a - t * 0.13f);
+		float z = c * 0.68f + e * 0.32f; z = unit((z - 0.5f) * hard + 0.5f + push) * (count - 1.001f); int i = (int)z;
+		A[y * bw + x] = wasm_f32x4_add(colours[i], wasm_f32x4_mul(wasm_f32x4_sub(colours[i + 1], colours[i]), wasm_f32x4_splat(z - i)));
+	}
+}
 EXPORT(taken) void taken(const u32* p) { // a picture that comes from elsewhere, as the small one
 	V k = wasm_f32x4_splat(1 / 255.f); for (int i = 0; i < bw * bh; i++) A[i] = wasm_f32x4_mul(wasm_f32x4_convert_i32x4(wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_i32x4_splat(p[i] & 0xFFFFFF)))), k);
 }
@@ -76,6 +98,24 @@ EXPORT(rows) void rows(const float* c) { // one colour for every row, r g b 0..2
 		V v = wasm_v128_load(four); int x = 0;
 		for (; x + 4 <= W; x += 4) wasm_v128_store(to + x, v);
 		for (; x < W; x++) to[x] = four[x & 3];
+	}
+}
+EXPORT(sky) void sky(const float* c) { // colours in the four corners: left top, right top, left bottom, right bottom, each b g r 0
+	V a = wasm_v128_load(c), b = wasm_v128_load(c + 4), d = wasm_v128_load(c + 8), e = wasm_v128_load(c + 12), on = wasm_i32x4_splat(0xFF000000);
+	for (int y = 0; y < H; y++) {
+		V t = wasm_f32x4_splat((y + 0.5f) / H), l = wasm_f32x4_add(a, wasm_f32x4_mul(wasm_f32x4_sub(d, a), t)), r = wasm_f32x4_add(b, wasm_f32x4_mul(wasm_f32x4_sub(e, b), t)), step = wasm_f32x4_div(wasm_f32x4_sub(r, l), wasm_f32x4_splat((float)W)); u32* to = out + y * W;
+		V n[4]; for (int i = 0; i < 4; i++) n[i] = wasm_f32x4_splat(0.5f + grain[y & 3][i]); int x = 0;
+		for (; x + 4 <= W; x += 4) {
+			V v[4]; for (int i = 0; i < 4; i++) { v[i] = wasm_i32x4_trunc_sat_f32x4(wasm_f32x4_add(l, n[i])); l = wasm_f32x4_add(l, step); }
+			wasm_v128_store(to + x, wasm_v128_or(wasm_u8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(v[0], v[1]), wasm_i16x8_narrow_i32x4(v[2], v[3])), on));
+		}
+		for (; x < W; x++) { V v = wasm_i32x4_trunc_sat_f32x4(wasm_f32x4_add(l, n[x & 3])); v = wasm_i16x8_narrow_i32x4(v, v); to[x] = 0xFF000000 | wasm_u32x4_extract_lane(wasm_u8x16_narrow_i16x8(v, v), 0); l = wasm_f32x4_add(l, step); }
+	}
+}
+EXPORT(slope) void slope(const float* top, float deep, u32 c, float strong) { // light below a curve that fades downwards
+	for (int x = 0; x < W; x++) {
+		int t = maxi(0, down(top[x])), f = mini(H - 1, down(top[x] + deep)); u32* p = out + t * W + x; float k = 256 * strong / deep;
+		for (int y = t; y <= f; y++, p += W) { float v = y + 0.5f - top[x], a = (deep - v) * k; if (v < 1) a *= maxf(0, v); if (a > 0) *p = mix(*p, c, (int)a); }
 	}
 }
 EXPORT(box) void box(int x, int y, int w, int h, u32 c, int k) {

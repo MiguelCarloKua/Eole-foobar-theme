@@ -40,11 +40,7 @@ function EoleVisuals(bytes) {
 
 	/* ---------- backdrops ---------- */
 	var S = {kind: "", now: 0, since: 0, t: 0, last: 0, bass: 0, slow: 0, w: 0, h: 0}, wave = {time: 0, bass: 0, mid: 0, high: 0, sparks: []}, caps = [];
-	var swirls = { // zoom, turn in degrees, how much stays, shape, hue
-		milk: [[1.035, 0.9, 0.95, "ring", 12], [1.05, -1.4, 0.935, "scope", 40], [1.022, 2.4, 0.963, "star", 70], [0.972, 1.1, 0.94, "ring", 55], [1.06, 0, 0.925, "twin", 88], [1.03, -3.2, 0.956, "spiral", 25]],
-		alchemy: [[1.028, 1.6, 0.963, "ropes", 78], [1.04, -0.8, 0.953, "ropes", 8], [1.02, 0.4, 0.968, "scope", 60], [1.045, 2.2, 0.95, "ropes", 45]],
-		battery: [[1.05, 4.2, 0.96, "blobs", 5], [0.965, -3.4, 0.963, "blobs", 50], [1.07, 1.5, 0.945, "flower", 80], [1.03, -5, 0.963, "flower", 30]]
-	};
+	var swirls = EoleLooks;
 	function swirl(m, w, h, dt) {
 		var small = Math.min(1, 640 / w, 420 / h), bw = Math.max(64, Math.round(w * small)), bh = Math.max(48, Math.round(h * small)), levels = m.levels, i;
 		if(S.w != bw || S.h != bh || S.kind != m.kind) { X.layers(room("a", bw * bh * 16), room("b", bw * bh * 16), bw, bh); if(S.kind != m.kind) { S.now = 0; S.since = m.now; } S.w = bw; S.h = bh; S.kind = m.kind; }
@@ -53,7 +49,8 @@ function EoleVisuals(bytes) {
 		var hit = bass > S.slow * 1.18 + 0.05;
 		S.slow += (bass - S.slow) * Math.min(1, dt * 2.5); S.bass += (bass - S.bass) * Math.min(1, dt * 12);
 		var list = swirls[m.kind];
-		if(m.now - S.since > 22000 || m.now - S.since > 13000 && hit) { S.since = m.now; S.now = (S.now + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length; }
+		if(m.look >= 0 && m.look < list.length) S.now = m.look;
+		else if(m.now - S.since > 22000 || m.now - S.since > 13000 && hit) { S.since = m.now; S.now = (S.now + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length; }
 		var s = list[S.now % list.length], t = S.t, step = dt * 25, zoom = Math.pow(s[0], step * (0.6 + 1.2 * S.bass)), turn = s[1] * step * (0.5 + S.bass) * Math.PI / 180, cx = bw / 2 + Math.sin(t * 0.37) * bw * 0.06, cy = bh / 2 + Math.cos(t * 0.29) * bh * 0.06;
 		var co = Math.cos(turn) / zoom, si = Math.sin(turn) / zoom; // where every pixel comes from
 		X.again(co, si, cx - co * cx - si * cy, -si, co, cy + si * cx - co * cy, Math.pow(s[2], step));
@@ -69,6 +66,17 @@ function EoleVisuals(bytes) {
 			for(i = 0; i <= 36; i++) { var f = i / 36, a = arm / 5 * Math.PI * 2 + t * 0.8 + 1.5 * Math.sin(t * 0.7 + f * 3.2 + arm) + 0.9 * f * Math.sin(t * 1.7 + f * 7), r = size * (0.05 + 0.5 * f * (0.7 + 0.7 * at(arm / 5 * 0.7 + f * 0.2))); q.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
 			path(q, tone(arm * 13), thick);
 		} else if(s[3] == "blobs") for(i = 0; i < 9; i++) { var a2 = i / 9 * Math.PI * 2 + t * 0.9, r2 = size * (0.2 + 0.16 * Math.sin(t * 0.6 + i * 1.4)), c2 = tone(i * 11, 55); X.blob(cx + r2 * Math.cos(a2), cy + r2 * Math.sin(a2), Math.max(2, size * (0.025 + 0.14 * at(i / 9))), c2[0], c2[1], c2[2], 0.9); }
+		else if(s[3] == "kaleido") { // one line, mirrored into twelve parts
+			for(var fold = 0; fold < 12; fold++) { var kq = [], flip = fold % 2 ? -1 : 1, turnTo = Math.floor(fold / 2) * Math.PI / 3 + t * 0.35; for(i = 0; i <= 18; i++) { var kf = i / 18, ka = flip * (0.26 + 0.24 * Math.sin(t * 0.9 + kf * 5) + 0.35 * at(kf * 0.5) * Math.sin(kf * 9 + t * 2)) + turnTo, kr = size * (0.04 + 0.44 * kf); kq.push(cx + kr * Math.cos(ka), cy + kr * Math.sin(ka)); } path(kq, tone(fold % 4 * 12), thick * 0.8); }
+		} else if(s[3] == "tunnel") { for(i = 0; i < 2; i++) { var sides = i ? 6 : 48, tr = size * (0.03 + 0.1 * S.bass + 0.05 * i), tq = []; for(var tk = 0; tk < sides; tk++) { var ta = tk / sides * Math.PI * 2 + (i ? -1 : 1) * t * 0.6; tq.push(cx + tr * Math.cos(ta) * (1 + (i ? 0 : 0.5 * at(tk / sides))), cy + tr * Math.sin(ta) * (1 + (i ? 0 : 0.5 * at(tk / sides)))); } path(tq, tone(i * 30 + 60 * S.bass), thick + 0.6, true); } }
+		else if(s[3] == "stars") for(i = 0; i < 6 + 14 * S.bass; i++) { var sa = Math.random() * Math.PI * 2, sr = size * (0.02 + 0.1 * Math.random()), sc = tone(Math.random() * 35, 74); X.blob(cx + sr * Math.cos(sa), cy + sr * Math.sin(sa), 1.3 + 1.6 * Math.random(), sc[0], sc[1], sc[2], 1); }
+		else if(s[3] == "lotus") for(var ring = 2; ring >= 0; ring--) { var petals = 6 + ring * 2; for(i = 0; i < petals; i++) { var la = i / petals * Math.PI * 2 + (ring % 2 ? -1 : 1) * t * 0.25, lc = tone(ring * 14 + i * 2, 46 + 10 * (2 - ring)), out = size * (0.07 + 0.105 * ring) * (1 + 0.9 * at(i / petals * 0.6)); for(var bit = 0; bit < 4; bit++) X.blob(cx + out * (0.75 + 0.17 * bit) * Math.cos(la), cy + out * (0.75 + 0.17 * bit) * Math.sin(la), size * (0.05 + 0.013 * ring) * (1 - 0.2 * bit), lc[0], lc[1], lc[2], 0.5); } }
+		else if(s[3] == "tornado") for(i = 0; i < 46; i++) { var wf = i / 46, wa = wf * 16 + t * (5 - 2.5 * wf), wide = size * (0.03 + 0.24 * wf) * (0.75 + 0.8 * S.bass), wy = cy + size * (0.42 - 0.84 * wf), wc = tone(wf * 28, 40 + 28 * (0.5 + 0.5 * Math.sin(wa))); X.blob(cx + size * 0.07 * Math.sin(t * 1.3 + wf * 3) + wide * Math.cos(wa), wy + wide * 0.22 * Math.sin(wa), 1.6 + 3.4 * wf + 5 * at(wf * 0.7), wc[0], wc[1], wc[2], 0.95); }
+		else if(s[3] == "sphere") for(i = 0; i < 70; i++) { var py = 1 - 2 * (i + 0.5) / 70, pr = Math.sqrt(1 - py * py), pa = i * 2.39996 + t * 0.9, pz = pr * Math.sin(pa), grow = size * (0.25 + 0.16 * S.bass), pc = tone(i * 0.5, 38 + 26 * (0.5 + 0.5 * pz)); X.blob(cx + grow * pr * Math.cos(pa), cy + grow * (py * 0.95 + pz * 0.2), (1.5 + 1.8 * (pz + 1)) * (0.7 + 1.2 * at(i / 70)), pc[0], pc[1], pc[2], 0.6 + 0.35 * pz); }
+		else if(s[3] == "web") { for(i = 0; i < 9; i++) { var ha = i / 9 * Math.PI * 2 + t * 0.3; path([cx, cy, cx + size * 0.46 * Math.cos(ha), cy + size * 0.46 * Math.sin(ha)], tone(0, 40), 0.4); } for(var hoop = 1; hoop < 5; hoop++) { var hq = []; for(i = 0; i < 9; i++) { var hb = i / 9 * Math.PI * 2 + t * 0.3, hr = size * 0.1 * hoop * (0.75 + 0.8 * at((i + hoop * 2) % 9 / 9)); hq.push(cx + hr * Math.cos(hb), cy + hr * Math.sin(hb)); } path(hq, tone(hoop * 9), thick * 0.7, true); } }
+		else if(s[3] == "smoke") for(i = 0; i < 7; i++) { var ma = t * (0.35 + 0.07 * i) + i * 2.1, mc = tone(i % 2 ? 0 : 55, 44); X.blob(cx + bw * 0.33 * Math.sin(ma), cy + bh * 0.3 * Math.cos(ma * 1.3 + i), size * (0.08 + 0.16 * at(i / 7)), mc[0], mc[1], mc[2], 0.13 + 0.25 * S.bass); }
+		else if(s[3] == "gems") for(i = 0; i < 5; i++) { var ga = i / 5 * Math.PI * 2 + t * 0.5, gx = cx + size * 0.2 * Math.cos(ga), gy = cy + size * 0.2 * Math.sin(ga), gr = size * (0.035 + 0.12 * at(i / 5)), gq = []; for(var gk = 0; gk < 6; gk++) { var gb = gk / 6 * Math.PI * 2 - t * 1.2; gq.push(gx + gr * Math.cos(gb), gy + gr * Math.sin(gb)); } path(gq, tone(i * 19, 62), thick, true); for(gk = 0; gk < 6; gk += 2) path([gx, gy, gq[2 * gk], gq[2 * gk + 1]], tone(i * 19, 50), 0.5); }
+		else if(s[3] == "helix") for(i = 0; i < 2; i++) { var xq = []; for(var xk = 0; xk <= 60; xk++) { var xf = xk / 60, xa = xf * 9 + t * 2.2 + i * Math.PI; xq.push(bw * (0.04 + 0.92 * xf), cy + bh * (0.07 + 0.42 * at(Math.abs(xf - 0.5) * 1.3)) * Math.sin(xa)); } path(xq, tone(i * 42), thick); }
 		else if(s[3] == "spiral") for(i = 0; i < 30; i++) { var f3 = i / 30, a3 = f3 * 9 + t * 1.4, r3 = size * 0.46 * f3, c3 = tone(f3 * 45); X.blob(cx + r3 * Math.cos(a3), cy + r3 * Math.sin(a3), 2 + 5 * at(f3), c3[0], c3[1], c3[2], 1); }
 		else for(var side = 0; side < (s[3] == "twin" ? 2 : 1); side++) {
 			var p = [], data = m.pcm, spots = 128;
@@ -111,18 +119,99 @@ function EoleVisuals(bytes) {
 			if(shine > 0.03) X.spot(d.x * w, from + d.y * high, d.s * unit * 0.8, 0xFFFFFF, Math.min(0.6, shine));
 		});
 	}
-	function lamps(m, w, h) {
-		var cols = 12, rows = 8, high = h * 0.84, side = w * 0.05, cw = (w - 2 * side) / cols, ch = high / (rows + 0.6), per = m.levels.length / cols, lw = cw * 0.184, lh = Math.max(2, ch * 0.075), strong = m.words ? 0.6 : 1;
+	/* Glowing lights like the music screen of the PSP: green below, then amber, red on top. As many rows as look right for the shape of the view. */
+	var lights = [];
+	function lamps(m, w, h, dt) {
+		var cols = 12, side = w * 0.05, cw = (w - 2 * side) / cols, step = Math.max(10, Math.min(cw * 0.62, h * 0.86 / 8.5)), rows = Math.max(8, Math.min(18, Math.floor(h * 0.84 / step))), per = m.levels.length / cols, lw = cw * 0.27, lh = Math.max(2, Math.min(step * 0.17, lw * 0.6)), strong = m.words ? 0.36 : 1;
 		sheet(w, h, m.back, 0);
 		for(var c = 0; c < cols; c++) {
-			var most = 0, sum = 0, n = 0, green = hue((186 - c * 3.6) / 3.6, 62, 46);
+			var most = 0, sum = 0, n = 0, l = lights[c] || (lights[c] = {at: 0, top: 0, hold: 0}), cx = side + (c + 0.5) * cw;
 			for(var i = Math.floor(c * per); i < (c + 1) * per; i++) { most = Math.max(most, m.levels[i]); sum += m.levels[i]; n++; }
-			var lit = Math.round((0.6 * most + 0.4 * sum / Math.max(1, n)) * rows * 1.08), cx = side + (c + 0.5) * cw;
+			var want = Math.min(1, (0.6 * most + 0.4 * sum / Math.max(1, n)) * 1.05) * rows;
+			l.at += (want - l.at) * Math.min(1, dt * (want > l.at ? 24 : 8));
+			if(l.at >= l.top) { l.top = l.at; l.hold = 0.45; } else if(l.hold > 0) l.hold -= dt; else l.top = Math.max(l.at, l.top - dt * rows * 0.55);
 			for(var row = 0; row < rows; row++) {
-				var cy = h - (row + 0.75) * ch, tone = row == 7 ? 0xFF3020 : row > 3 ? 0xFFA018 : green;
-				if(row < lit) X.lamp(cx, cy, cw * 0.52, ch * 0.88, lw, lh, tone, row == 7 ? 0xFFBEB4 : row > 3 ? 0xFFE896 : 0xD6FFF4, strong);
-				else X.box(Math.round(cx - lw), Math.round(cy - lh), Math.round(2 * lw), Math.round(2 * lh), tone, 50);
+				var part = (row + 0.5) / rows, cy = h - (row + 0.8) * step, tone = part > 0.86 ? 0xFF3A2A : part > 0.52 ? 0xFFA51E : hue(48 - c * 1.1, 70, 45), light = part > 0.86 ? 0xFFC8BE : part > 0.52 ? 0xFFEBA8 : 0xDCFFF5, on = Math.max(0, Math.min(1, l.at - row));
+				if(on < 1) X.lamp(cx, cy, lw * 1.3, lh * 2.2, lw, lh, tone, tone, 0.13);
+				if(on <= 0 && Math.floor(l.top - 0.01) == row && l.top > 0.5) on = 0.45; // the highest it has been
+				if(on > 0) X.lamp(cx, cy, cw * 0.62, step * 1.15, lw, lh, tone, light, strong * on * on * (3 - 2 * on));
 			}
+		}
+	}
+	/* More of the menu of the PSP and its bigger sister: one broad calm wave, fine threads, and drifting lights. */
+	function xmb(m, w, h, dt) {
+		var levels = m.levels, part = function(a, b) { var sum = 0, n = 0; for(var i = Math.floor(a * levels.length); i < b * levels.length; i++) { sum += levels[i]; n++; } return n ? sum / n : 0; }, ease = function(k, to) { wave[k] += (to - wave[k]) * Math.min(1, dt * (to > wave[k] ? 7 : 2.5)); };
+		ease("bass", part(0, 0.22)); ease("mid", part(0.22, 0.6)); ease("high", part(0.6, 1));
+		wave.time += dt * (0.5 + 0.6 * wave.mid + 0.35 * wave.bass);
+		var t = wave.time, c = rgb(m.back), unit = m.unit, light = function(k) { return c.map(function(v) { return v + (255 - v) * k; }); }, shade = function(k) { return c.map(function(v) { return v * k; }); }, line = new Float32Array(w), x, i, n, STEP = 4, count = Math.ceil(w / STEP) + 1, spots = [];
+		var corners = [shade(0.62), light(0.02), light(0.05), light(m.kind == "xmb" ? 0.3 : 0.16)], list = [];
+		corners.forEach(function(v) { list.push(v[2], v[1], v[0], 0); });
+		X.sky(floats("sky", list));
+		var curve = function(make) { for(i = 0; i <= count; i++) spots[i] = make(i * STEP / w); for(x = 0; x < w; x++) { i = x / STEP | 0; var f = x / STEP - i; line[x] = spots[i] + (spots[i + 1] - spots[i]) * f; } return floats("line1", line); };
+		var swell = 0.6 + 0.9 * wave.bass;
+		if(m.kind == "xmb") for(n = 0; n < 4; n++) {
+			var at = curve(function(u) { var a = u * (3.1 + 0.5 * n) + t * (0.32 + 0.06 * n) + n * 1.7; return h * (0.5 + 0.055 * n + 0.085 * swell * (Math.sin(a) + 0.45 * Math.sin(a * 1.7 - t * 0.3 + n))); });
+			X.slope(at, h * (0.42 - 0.05 * n), 0xFFFFFF, 0.13 + 0.05 * wave.bass);
+			X.curve(at, h * 0.018, 0xFFFFFF, 0.16 + 0.12 * wave.bass, 1);
+			X.curve(at, 0.7 * unit, 0xFFFFFF, 0.34, 0);
+		}
+		else if(m.kind == "threads") for(n = 0; n < 26; n++) {
+			var k = n / 25, at2 = curve(function(u) { var a = u * 5.2 + t * 0.55, one = 0.56 + 0.12 * swell * (Math.sin(a) + 0.4 * Math.sin(a * 1.9 + t * 0.4)), two = 0.6 + 0.14 * swell * (Math.sin(a * 0.8 + 1.9) + 0.35 * Math.sin(a * 2.3 - t * 0.6)); return h * (one + (two - one) * k + 0.02 * Math.sin(k * 9 + u * 7 + t)); });
+			X.curve(at2, (n % 5 ? 0.45 : 0.75) * unit, 0xFFFFFF, (n % 5 ? 0.13 : 0.32) + 0.12 * wave.high, 0);
+		}
+		else {
+			for(n = 0; n < 2; n++) { var at3 = curve(function(u) { var a = u * (4 + n) + t * 0.4 + n * 2.2; return h * (0.56 + 0.05 * n + 0.09 * swell * (Math.sin(a) + 0.4 * Math.sin(a * 2.1 - t * 0.5))); }); X.slope(at3, h * 0.2, 0xFFFFFF, 0.08); X.curve(at3, 0.6 * unit, 0xFFFFFF, 0.22, 0); }
+			while(drift.length < 130) drift.push({x: Math.random(), y: Math.random() * 2 - 1, v: 0.012 + Math.random() * 0.05, s: Math.pow(Math.random(), 2.4), p: Math.random() * 6.3});
+			drift.forEach(function(d) {
+				d.x += d.v * dt * (0.5 + 1.8 * wave.mid); if(d.x > 1.02) { d.x = -0.02; d.y = Math.random() * 2 - 1; }
+				var a = d.x * 4 + t * 0.4, y = h * (0.56 + 0.09 * swell * (Math.sin(a) + 0.4 * Math.sin(a * 2.1 - t * 0.5)) + d.y * (0.07 + 0.16 * Math.abs(Math.sin(d.p))) * (1 + 0.7 * wave.bass)), shine = (0.25 + 0.75 * wave.high + 0.35 * wave.bass) * (0.55 + 0.45 * Math.sin(t * 3.4 + d.p * 5)), r = (0.7 + 3.4 * d.s) * unit;
+				if(d.s > 0.35) X.lamp(d.x * w, y, r * 4, r * 4, r * 0.5, r * 0.5, 0xFFFFFF, 0xFFFFFF, Math.min(0.5, shine * 0.5)); else X.spot(d.x * w, y, r, 0xFFFFFF, Math.min(0.85, shine));
+			});
+		}
+	}
+	var drift = [];
+	/* The other visualizers of the PSP music player. */
+	var fields = { // size, bend, hardness, rings, colours from low to high, what the music does: rings on water, or only movement
+		water: [2.6, 1.3, 1.25, 9, ["2F8FBE", "5DB9DC", "8AD6EC", "C2F0FA", "F4FEFF"]], clouds: [1.7, 2.6, 2.3, 5, ["1B1464", "5A35D6", "E23A8C", "E8141E", "7A0A12", "F2501A", "FFC23C", "FFF6E0"]],
+		lime: [5.5, 0.8, 1.1, 12, ["A9BE14", "BDD11F", "C9DC2B", "D6E645"]], amber: [3.4, 1.6, 1.3, 11, ["D9973F", "E6AC58", "EFBE72", "F7D49A"]]
+	}, drops = [], sinceDrop = 0, beat = 0;
+	function field(m, w, h, dt) {
+		var f = fields[m.kind], small = Math.min(1, 360 / w, 240 / h), bw = Math.max(48, Math.round(w * small)), bh = Math.max(36, Math.round(h * small)), bass = 0, i, list = [], quiet = m.kind == "clouds";
+		if(S.w != bw || S.h != bh || S.kind != m.kind) { X.layers(room("a", bw * bh * 16), room("b", bw * bh * 16), bw, bh); S.w = bw; S.h = bh; S.kind = m.kind; drops = []; }
+		for(i = 0; i < 14; i++) bass += m.levels[i] / 14;
+		var hit = bass > beat * 1.1 + 0.03; beat += (bass - beat) * Math.min(1, dt * 3); S.t += dt * (0.35 + 1.5 * bass); sinceDrop += dt;
+		if(!quiet && (hit && sinceDrop > 0.16 || sinceDrop > 1.6)) { sinceDrop = 0; drops.push({x: Math.random() * w / h, y: Math.random(), r: 0, s: 0.25 + 0.4 * bass}); }
+		drops = drops.filter(function(d) { d.r += dt * 0.42; d.s *= Math.exp(-dt * 1.5); return d.s > 0.02; }).slice(-14);
+		drops.forEach(function(d) { list.push(d.x, d.y, d.r, d.s); });
+		if(quiet) for(i = 0; i < 3; i++) list.push(w / h * (0.5 + 0.4 * Math.sin(S.t * 0.31 + i * 2.1)), 0.5 + 0.4 * Math.cos(S.t * 0.27 + i * 1.7), 0, 0.5 * m.levels[6 + i * 16]);
+		var colours = [];
+		f[4].forEach(function(v) { var c = rgb(parseInt(v, 16)); colours.push(c[2] / 255, c[1] / 255, c[0] / 255, 0); });
+		X.field(S.t, f[0], f[1], f[2], floats("colours", colours), f[4].length, floats("drops", list.length ? list : [0, 0, 0, 0]), list.length / 4, f[3]);
+		X.grown(room("spots", w * 8), room("line", (bw + 1) * 16), 0, 0, 0, quiet && m.words ? 0.5 : 1);
+	}
+	var strings = [];
+	function pinched(m, w, h, dt) { // lines that are tied together at both ends
+		sheet(w, h, m.back, 0);
+		S.t += dt;
+		var data = m.pcm, line = new Float32Array(w), tone = hue(83 + S.t * 1.3, 90, 52), core = hue(83 + S.t * 1.3, 95, 78), strong = m.words ? 0.6 : 1, n = 90;
+		var now = []; // the shape of the sound right now; the lines are its last few shapes
+		for(var i = 0; i <= n; i++) { var u = i / n, sum = 0; if(data) { var at = Math.floor(u * (data.length / 2 - 24)); for(var k = 0; k < 24; k++) sum += data[2 * (at + k)] / 24; } else sum = m.levels[Math.floor(u * 71)] * 0.4 * Math.sin(i * 0.7 + S.t * 5); now.push(sum * Math.pow(Math.sin(Math.PI * u), 1.6)); }
+		sinceDrop += dt;
+		if(sinceDrop > 0.07 || !strings.length) { sinceDrop = 0; strings.unshift(now); strings.length = Math.min(9, strings.length); } else strings[0] = now;
+		for(var s = strings.length - 1; s >= 0; s--) {
+			for(var x = 0; x < w; x++) { var p = x / w * n, j = Math.floor(p), f = p - j; f = f * f * (3 - 2 * f); var v = strings[s][j] + (strings[s][Math.min(n, j + 1)] - strings[s][j]) * f; line[x] = h * 0.5 - v * h * (0.75 - 0.03 * s) * (s % 2 ? -0.8 : 1); }
+			var place = floats("line1", line), part = 1 - s / 10;
+			X.curve(place, 6 * m.unit, tone, 0.3 * part * strong, 1);
+			X.curve(place, (s ? 0.7 : 1.2) * m.unit, s ? tone : core, (s ? 0.75 * part : 1) * strong, 0);
+		}
+	}
+	var stacks = [];
+	function blocks(m, w, h, dt) { // little tiles that pile up
+		var size = Math.max(8, Math.round(Math.min(w / 34, h / 22))), cols = Math.floor(w / size), side = (w - cols * size) >> 1, gap = Math.max(1, Math.round(size * 0.1)), most = Math.floor(h * 0.62 / size);
+		sheet(w, h, m.back, 0);
+		for(var c = 0; c < cols; c++) {
+			var l = m.levels[Math.min(m.levels.length - 1, Math.floor(c / cols * m.levels.length * 0.92))], want = 1 + l * most, s = stacks[c] === undefined ? stacks[c] = 1 : stacks[c] += (want - stacks[c]) * Math.min(1, dt * (want > stacks[c] ? 18 : 5)), whole = Math.floor(s);
+			for(var row = 0; row <= whole; row++) { var part = row < whole ? 1 : s - whole; if(part > 0.05) X.box(side + c * size, h - (row + 1) * size, size - gap, size - gap, (c + row) % 2 ? 0xE8486A : 0xEF5F7E, Math.round(256 * part * (m.words ? 0.6 : 1))); }
 		}
 	}
 	function columns(m, w, h, dt) { // the bars of the Windows Media Player with their falling caps
@@ -169,11 +258,20 @@ function EoleVisuals(bytes) {
 		var dt = Math.min(0.12, Math.max(0, (m.now - S.last) / 1000));
 		S.last = m.now;
 		this.size(m.w, m.h);
-		if(m.kind == "wave") waves(m, m.w, m.h, dt); else if(m.kind == "leds") lamps(m, m.w, m.h); else if(m.kind == "wmpbars") columns(m, m.w, m.h, dt);
+		if(m.kind == "wave") waves(m, m.w, m.h, dt); else if(m.kind == "leds") lamps(m, m.w, m.h, dt); else if(fields[m.kind]) field(m, m.w, m.h, dt); else if(m.kind == "lines") pinched(m, m.w, m.h, dt); else if(m.kind == "blocks") blocks(m, m.w, m.h, dt); else if(m.kind == "xmb" || m.kind == "threads" || m.kind == "lights") xmb(m, m.w, m.h, dt); else if(m.kind == "wmpbars") columns(m, m.w, m.h, dt);
 		else if(m.kind == "scope") scope(m, m.w, m.h); else if(swirls[m.kind]) swirl(m, m.w, m.h, dt); else plainBars(m, m.w, m.h);
 		return this.copy();
 	};
 }
+/* The looks of the swirling backdrops: zoom, turn in degrees, how much stays, shape, hue, name */
+var EoleLooks = {
+	milk: [[1.035, 0.9, 0.95, "ring", 12, "Ripples"], [1.05, -1.4, 0.935, "scope", 40, "Horizon"], [1.022, 2.4, 0.963, "star", 70, "Star"], [0.972, 1.1, 0.94, "ring", 55, "Into the deep"], [1.06, 0, 0.925, "twin", 88, "Two voices"], [1.03, -3.2, 0.956, "spiral", 25, "Galaxy"],
+		[1.045, 0.6, 0.945, "kaleido", 62, "Kaleidoscope"], [1.08, 0.3, 0.93, "tunnel", 33, "Tunnel"], [1.02, 1.5, 0.965, "helix", 5, "Helix"]],
+	alchemy: [[1.028, 1.6, 0.963, "ropes", 78, "Ropes"], [1.04, -0.8, 0.953, "ropes", 8, "Ropes on fire"], [1.02, 0.4, 0.968, "scope", 60, "Silk"], [1.045, 2.2, 0.95, "ropes", 45, "Emerald ropes"], [1.03, -1.8, 0.96, "helix", 85, "Twisted pair"], [1.035, 1.2, 0.955, "web", 52, "Web"]],
+	battery: [[1.05, 4.2, 0.96, "blobs", 5, "Comets"], [0.965, -3.4, 0.963, "blobs", 50, "Whirlpool"], [1.07, 1.5, 0.945, "flower", 80, "Bloom"], [1.03, -5, 0.963, "flower", 30, "Pinwheel"], [1.04, 0.8, 0.95, "kaleido", 15, "Kaleidoscope"], [1.09, 0.4, 0.93, "tunnel", 66, "Event horizon"],
+		[1.075, 0.2, 0.94, "stars", 58, "Star field"], [1.018, 0.7, 0.962, "lotus", 90, "Lotus"], [1.015, 2.8, 0.95, "tornado", 42, "Tornado"], [1.03, 0.5, 0.94, "sphere", 60, "Bright sphere"], [1.025, -1.6, 0.955, "web", 35, "Spider web"], [1.012, 0.9, 0.978, "smoke", 3, "Smoke and water"],
+		[1.05, -0.9, 0.94, "gems", 72, "Gemstones"], [1.03, 3.1, 0.958, "helix", 20, "Helix"]]
+};
 /* The covers in the room. m: w, h, back, size, cy = middle of the covers, at = place in the row, count, tex(i) = [address, side of the picture],
    flip 0..1 = how far the front cover is turned over, panel = [address, w, h, cy] of what is on its back. Returns where every cover is seen: [i, left, right]. */
 function EoleFlow(v, m) {

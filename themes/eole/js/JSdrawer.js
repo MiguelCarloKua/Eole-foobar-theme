@@ -30,13 +30,34 @@ function EoleShell(relayout) {
 	setColours();
 	setFonts();
 	function plain(text) { return String(text).removeAccents().toLowerCase(); }
+	/* Icons, chips and cards are drawn once into small pictures and then only placed. What is outside of the visible part is left out:
+	   seen = [top, bottom] while a page is drawn. */
+	var sprites = new Map(), spriteBytes = 0, seen = null;
+	function sprite(gr, key, x, y, w, h, draw) { // draw(g, x, y) gets the same place inside the picture, down to a quarter of a point
+		if(seen && (y > seen[1] || y + h < seen[0])) return;
+		var ox = Math.floor(x), oy = Math.floor(y), fx = Math.round((x - ox) * 4) / 4, fy = Math.round((y - oy) * 4) / 4, W = Math.ceil(w + fx) + 1, H = Math.ceil(h + fy) + 1;
+		key += "|" + fx + "|" + fy + "|" + W + "|" + H;
+		var image = sprites.get(key);
+		if(image) { sprites.delete(key); sprites.set(key, image); } // the last used ones are at the end
+		else {
+			image = gdi.CreateImage(W, H);
+			var g = image.GetGraphics();
+			draw(g, fx, fy);
+			image.ReleaseGraphics(g);
+			sprites.set(key, image);
+			spriteBytes += W * H * 4;
+			for(var old of sprites) { if(spriteBytes < 24e6) break; sprites.delete(old[0]); spriteBytes -= old[1].Width * old[1].Height * 4; }
+		}
+		gr.DrawImage(image, ox, oy, W, H, 0, 0, W, H, 0, 255);
+	}
 	function text(gr, value, font, colour, x, y, w, h, align, whole) {
-		if(w <= 0) return;
+		if(w <= 0 || seen && (y > seen[1] || y + h < seen[0])) return;
 		gr.GdiDrawText(value, font, colour, Math.round(x), Math.round(y), Math.round(w), Math.round(h), (align || DT_LEFT) | (whole ? DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX : LINE));
 	}
 	function round(gr, x, y, w, h, r, colour) {
-		if(w < 2 || h < 2) return;
+		if(w < 2 || h < 2 || seen && (y > seen[1] || y + h < seen[0])) return;
 		r = Math.max(1, Math.min(r, Math.floor(w / 2) - 1, Math.floor(h / 2) - 1));
+		if(w * h < 16000 && gr !== null) { sprite(gr, "o" + w + "," + h + "," + r + "," + colour, x, y, w, h, function(g, a, b) { g.SetSmoothingMode(2); g.FillRoundRect(a, b, w, h, r, r, colour); }); return; }
 		gr.SetSmoothingMode(2);
 		gr.FillRoundRect(x, y, w, h, r, r, colour);
 		gr.SetSmoothingMode(0);
@@ -943,7 +964,8 @@ function EoleShell(relayout) {
 		else { gr.DrawLine(cx - r, cy, cx + r, cy, t, colour); gr.DrawLine(cx, cy - r, cx, cy + r, t, colour); }
 		gr.SetSmoothingMode(0);
 	}
-	function noteIcon(gr, x, y, size, colour) {
+	function noteIcon(gr, x, y, size, colour) { sprite(gr, "n" + size + "," + colour, x, y, size + 1, size + 1, function(g, a, b) { drawNoteIcon(g, a, b, size, colour); }); }
+	function drawNoteIcon(gr, x, y, size, colour) {
 		var k = size / 24, t = 2 * k;
 		gr.SetSmoothingMode(2);
 		gr.DrawEllipse(x + 3 * k, y + 16 * k, 5 * k, 5 * k, t, colour);
@@ -975,7 +997,8 @@ function EoleShell(relayout) {
 			iy += hs[i];
 		});
 	}
-	function sparkIcon(gr, cx, cy, r, colour) { // a star with four points and a small one beside it
+	function sparkIcon(gr, cx, cy, r, colour) { var far = 1.6 * r; sprite(gr, "s" + r + "," + colour, cx - far, cy - far, 2 * far, 2 * far, function(g, x, y) { drawSparkIcon(g, x + far, y + far, r, colour); }); }
+	function drawSparkIcon(gr, cx, cy, r, colour) { // a star with four points and a small one beside it
 		var star = function(x, y, r) { var p = []; for(var i = 0; i < 8; i++) { var d = i % 2 ? r * 0.3 : r, a = i * Math.PI / 4 - Math.PI / 2; p.push(x + d * Math.cos(a), y + d * Math.sin(a)); } gr.FillPolygon(colour, 0, p); };
 		gr.SetSmoothingMode(2);
 		star(cx - r * 0.2, cy + r * 0.15, r);
@@ -1120,10 +1143,11 @@ function EoleShell(relayout) {
 		if(self.right && x >= self.right.x) return {x: self.right.x, y: all.y, w: window.Width - px(4) - self.right.x, h: all.h};
 		return self.drawer ? {x: self.drawer.x, y: all.y, w: Math.max(self.drawer.w, px(60)), h: all.h} : all;
 	}
-	function menuIcon(gr, kind, x, y, s, ink) {
+	function menuIcon(gr, kind, x, y, s, ink) { sprite(gr, "m" + kind + "," + s + "," + ink, x - 2, y - 2, s + 4, s + 4, function(g, a, b) { drawMenuIcon(g, kind, a + 2, b + 2, s, ink); }); }
+	function drawMenuIcon(gr, kind, x, y, s, ink) {
 		var k = s / 16, t = 1.4 * k, l = function(a, b, c, d) { gr.DrawLine(x + a * k, y + b * k, x + c * k, y + d * k, t, ink); };
 		gr.SetSmoothingMode(2);
-		if(kind == "heart") { smallIcon(gr, "heart", x + 8 * k, y + 8 * k, 0.85 * k, ink); return; }
+		if(kind == "heart") { drawSmallIcon(gr, "heart", x + 8 * k, y + 8 * k, 0.85 * k, ink); return; }
 		if(kind == "plus") { l(8, 2, 8, 14); l(2, 8, 14, 8); }
 		else if(kind == "minus") { gr.DrawEllipse(x + k, y + k, 14 * k, 14 * k, t, ink); l(5, 8, 11, 8); }
 		else if(kind == "queue") { l(7, 3, 15, 3); l(4, 0.5, 4, 5.5); l(1.5, 3, 6.5, 3); l(1.5, 8.5, 15, 8.5); l(1.5, 13.5, 15, 13.5); }
@@ -2192,7 +2216,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		listen(false);
 	}
 	// The spectrum is made once and kept; hidden, its sound analysis only idles.
-	var backdrops = [["leds", "PSP equalizer"], ["wave", "PSP waves"], ["wmpbars", "Media Player: Bars"], ["scope", "Media Player: Scope"], ["alchemy", "Media Player: Alchemy style"], ["battery", "Media Player: Battery style"], ["milk", "MilkDrop style"], ["bars", "Spectrum bars"], ["off", "Plain color"]];
+	var backdrops = [["leds", "PSP: Equalizer"], ["water", "PSP: Water"], ["clouds", "PSP: Color clouds"], ["lines", "PSP: Lines"], ["blocks", "PSP: Blocks"], ["lime", "PSP: Lime"], ["amber", "PSP: Amber"], ["xmb", "PSP: XMB wave"], ["wave", "PSP: XMB ribbons"], ["threads", "PSP: XMB threads"], ["lights", "PSP: XMB lights"], ["wmpbars", "Media Player: Bars"], ["scope", "Media Player: Scope"], ["alchemy", "Media Player: Alchemy style"], ["battery", "Media Player: Battery style"], ["milk", "MilkDrop style"], ["bars", "Spectrum bars"], ["off", "Plain color"]];
 	function setBackdrop(kind) { backdrop = kind; window.SetProperty("LYRICS backdrop", kind); listen(kind != "off"); soundUntil = Date.now() + 1500; if(kind != "off") startMoving(); window.Repaint(); }
 	function startMoving() { if(!spectrumTimer) { spectrumTimer = setInterval(moveSpectrum, 16); listen(backdrop != "off"); } }
 	function listen(on) { if(spectrum) vis.UpdateIntervalMs = on ? 16 : 60000; }
@@ -2225,9 +2249,17 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	var wholeAt = 0, drawnAt = 0, drawCost = 10;
 	function swirls() { return backdrop == "milk" || backdrop == "alchemy" || backdrop == "battery"; }
-	function darkScene() { return swirls() || backdrop == "leds" || backdrop == "wmpbars" || backdrop == "scope"; }
+	function darkScene() { return swirls() || backdrop == "leds" || backdrop == "clouds" || backdrop == "lines" || backdrop == "wmpbars" || backdrop == "scope"; }
+	/* The PSP had another colour for every month. */
+	var MONTHS = [0x8E9AA3, 0xB8912A, 0x7FA32B, 0xC7568B, 0x2E7D4B, 0x7A4FB0, 0x2A9DB5, 0x1F5FB8, 0x5A2F9C, 0xB9701C, 0x7A4A2C, 0xA82A2A], monthly = window.GetProperty("LYRICS month colors", false);
+	function xmbScene() { return backdrop == "xmb" || backdrop == "wave" || backdrop == "threads" || backdrop == "lights"; }
+	var BRIGHT = {water: 0x86D0E8, blocks: 0xF6F1F3, lime: 0xC6D92A, amber: 0xEAB868}; // with dark words
+	function brightScene() { return backdrop in BRIGHT; }
+	function wordsTone(back, part) { if(!brightScene()) return mixWhite(back, part); var c = function(n) { return Math.round((back >> n & 255) * (1 - part * 0.92)); }; return RGB(c(16), c(8), c(0)); }
 	function lyricsBack() { // the plain colour behind the words, their shades are mixed from it
 		var base = nowPlaying ? shade(cardColour(albumId(nowPlaying), 240), 0.8) : col.page;
+		if(brightScene()) return 0xFF000000 | BRIGHT[backdrop];
+		if(xmbScene() && (monthly || !nowPlaying && !dark)) return shade(0xFF000000 | MONTHS[new Date().getMonth()], 0.8);
 		return !darkScene() ? base : nowPlaying ? shade(base, swirls() ? 0.3 : 0.2) : RGB(12, 12, 14);
 	}
 	var pcm = null;
@@ -2276,7 +2308,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		return true;
 	}
 	/* The originals of the Windows Media Player, when this PC has them. The component runs them in a process of their own, which ends by itself. */
-	var ORIGINALS = {alchemy: 0, wmpbars: 1, battery: 2}, originals = {on: window.GetProperty("LYRICS originals", true), folder: fb.ProfilePath + "wsh-data\\eole-visual", info: null, alive: 0, started: 0, tries: 0, looks: {}};
+	var ORIGINALS = {alchemy: 0, wmpbars: 1, battery: 2}, originals = {on: window.GetProperty("LYRICS originals", true), folder: fb.ProfilePath + "wsh-data\\eole-visual", info: null, alive: 0, started: 0, tries: 0, looks: {}, own: {}};
 	function originalOf() {
 		if(!originals.on || !(backdrop in ORIGINALS) || !pic.worker) return null;
 		var now = Date.now();
@@ -2303,11 +2335,18 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		originals.on = false;
 		try { new EoleOriginals().tell({folder: originals.folder, kind: 0, preset: -1, state: 0, rate: 44100}, 16, 16, null, true); } catch(e) {}
 	}
+	function ownLook() { if(!(backdrop in EoleLooks)) return -1; var l = originals.own[backdrop]; return l === undefined ? originals.own[backdrop] = window.GetProperty("LYRICS own look " + backdrop, -1) : l; }
+	function ownLooks() {
+		var set = function(n) { return function() { originals.own[backdrop] = n; window.SetProperty("LYRICS own look " + backdrop, n); soundUntil = Date.now() + 1500; startMoving(); }; };
+		return {label: "Look", sub: [{label: "Changes by itself", mark: ownLook() < 0, run: set(-1)}].concat(EoleLooks[backdrop].map(function(l, n) { return {label: l[5], mark: ownLook() == n, run: set(n)}; }))};
+	}
 	function originalItems() { // the end of the menu
 		if(!painter()) return [];
 		var list = [{line: true}, {label: "Use the originals of Windows", mark: originals.on, run: function() { originals.on = !originals.on; originals.tries = 0; originals.started = 0; window.SetProperty("LYRICS originals", originals.on); window.Repaint(); }}], i = originals.info, kind = ORIGINALS[backdrop];
+		var real = originals.on && kind !== undefined && i && i.alive && i.kind == kind && i.lit;
+		if(!real && backdrop in EoleLooks) list.splice(1, 0, ownLooks());
 		if(!originals.on || kind === undefined || !i) return list;
-		if(i.alive && i.kind == kind && i.lit) {
+		if(real) {
 			var names = [], set = function(n) { return function() { originals.looks[backdrop] = n; window.SetProperty("LYRICS look " + backdrop, n); }; };
 			try { names = utils.ReadTextFile(originals.folder + "\\looks.txt", 65001).split(/\r?\n/).slice(1); } catch(e) {}
 			if(i.presets > 1) list.push({label: "Look", sub: names.slice(0, i.presets).map(function(n, k) { return {label: n || "Look " + (k + 1), mark: i.preset == k, run: set(k)}; })});
@@ -2316,7 +2355,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function askPicture(r) {
 		if(pic.busy || !painter()) return;
-		var original = originalOf(), data = original ? soundWave(0.055) : backdrop == "scope" || swirls() ? soundWave() : null, m = {type: "frame", original: original, kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, unit: EoleScaling.scale(100) / 100, now: Date.now()};
+		var original = originalOf(), data = original ? soundWave(0.055) : backdrop == "scope" || backdrop == "lines" || swirls() ? soundWave() : null, m = {type: "frame", original: original, look: ownLook(), kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, unit: EoleScaling.scale(100) / 100, now: Date.now()};
 		if(m.w < 8 || m.h < 8) return;
 		pic.asked = Date.now();
 		pic.busy = true;
@@ -2355,8 +2394,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	var karaokeOn = false, WHEEL_PLAYER = false;
 	setTimeout(function() { window.NotifyOthers("eole_karaoke_request", 0); }, 2500);
 	function drawLyricsBar(gr, r) {
-		var back = lyricsBack(), ink = nowPlaying || dark || darkScene() ? GetGrey(255) : GetGrey(20), h = px(48), s = px(32), x = r.x + r.w - s - px(18), y = r.y + px(8), k = s / 32, t = 1.5 * k, hint = "", bx = x;
-		if(swirls() || backdrop == "scope") gr.FillSolidRect(r.x, r.y, r.w - px(10), h, alpha(back, 0.75)); else if(backdrop != "wave" || lyricsScroll.pos > 0) gr.FillSolidRect(r.x, r.y, r.w - px(10), h, back);
+		var back = lyricsBack(), ink = brightScene() ? GetGrey(20) : nowPlaying || dark || darkScene() || xmbScene() ? GetGrey(255) : GetGrey(20), h = px(48), s = px(32), x = r.x + r.w - s - px(18), y = r.y + px(8), k = s / 32, t = 1.5 * k, hint = "", bx = x;
+		if(swirls() || backdrop == "scope") gr.FillSolidRect(r.x, r.y, r.w - px(10), h, alpha(back, 0.75)); else if(!xmbScene() || lyricsScroll.pos > 0) gr.FillSolidRect(r.x, r.y, r.w - px(10), h, back);
 		if(full && windowed) zone("l-move", r.x, r.y, r.w, h, null, {cursor: IDC_ARROW, down: function() { fb.Window.MoveStart(); }});
 		var line = function(a, b, c, d) { gr.DrawLine(bx + a * k, y + b * k, bx + c * k, y + d * k, t, ink); };
 		var button = function(key, label, run) {
@@ -2389,7 +2428,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		ink = plainInk;
 		bx -= s + px(6);
 		var at = bx;
-		button("l-spec", "Backdrop", function() { var pick = function(b) { return {label: b[1].replace("Media Player: ", ""), mark: backdrop == b[0], run: function() { setBackdrop(b[0]); }}; }, wm = backdrops.filter(function(b) { return /^Media/.test(b[1]); }); openMenu([{label: "Behind the lyrics", off: true}].concat(backdrops.slice(0, 2).map(pick), [{label: "Windows Media Player", mark: wm.some(function(b) { return b[0] == backdrop; }), sub: wm.map(pick).concat(originalItems())}], backdrops.slice(6).map(pick)), at + s - px(200), y + s + px(6)); });
+		button("l-spec", "Backdrop", function() { var pick = function(b) { return {label: b[1].replace(/^.*?: /, ""), mark: backdrop == b[0], run: function() { setBackdrop(b[0]); }}; }, group = function(name, start, more) { var own = backdrops.filter(function(b) { return b[1].indexOf(start) === 0; }); return {label: name, mark: own.some(function(b) { return b[0] == backdrop; }), sub: own.map(pick).concat(more)}; };
+			openMenu([{label: "Behind the lyrics", off: true}, group("PSP", "PSP: ", [{line: true}, {label: "Colors of the month", mark: monthly, run: function() { monthly = !monthly; window.SetProperty("LYRICS month colors", monthly); if(!xmbScene()) setBackdrop("xmb"); window.Repaint(); }}]), group("Windows Media Player", "Media Player: ", originalItems())].concat(backdrops.filter(function(b) { return !/: /.test(b[1]); }).map(pick), backdrop == "milk" ? [{line: true}, ownLooks()] : []), at + s - px(200), y + s + px(6)); });
 		[12.5, 19].forEach(function(m) { var last = null; for(var i = 0; i <= 14; i++) { var p = [9 + i, m + 2.6 * Math.sin(i * 0.45 + (m > 15 ? 0.9 : 0))]; if(last) line(last[0], last[1], p[0], p[1]); last = p; } });
 		gr.SetSmoothingMode(0);
 		var lw = hint ? gr.CalcTextWidth(hint, fonts.small) + px(6) : 0;
@@ -2400,10 +2440,10 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function drawLyricsView(gr) {
 		var r = self.lyricsArea, id = nowPlaying ? albumId(nowPlaying) : "";
 		if(nowPlaying && covers[id + "|240"] === undefined) coverQueue.push({key: id + "|240", handle: nowPlaying.handle, size: 240, circle: false});
-		var back = lyricsBack(), light = nowPlaying || dark || darkScene() ? GetGrey(255) : GetGrey(20);
+		var back = lyricsBack(), light = brightScene() ? GetGrey(12) : nowPlaying || dark || darkScene() || xmbScene() ? GetGrey(255) : GetGrey(20);
 		if(pictureReady(r)) {} else if(full) gr.FillSolidRect(r.x, r.y, r.w, r.h, back); else round(gr, r.x, r.y, r.w, r.h, px(9), back);
 		drawSpectrum(gr, r, back);
-		var font = full ? fonts.singFull : fonts.sing, pad = full ? Math.round(r.w * 0.17) : Math.max(px(24), Math.min(px(72), Math.round(r.w * 0.08))), w = r.w - 2 * pad, box = {x: r.x, y: r.y, w: r.w, h: r.h}, dim = nowPlaying || darkScene() ? mixWhite(back, swirls() ? 0.68 : darkScene() ? 0.55 : 0.42) : col.sub;
+		var font = full ? fonts.singFull : fonts.sing, pad = full ? Math.round(r.w * 0.17) : Math.max(px(24), Math.min(px(72), Math.round(r.w * 0.08))), w = r.w - 2 * pad, box = {x: r.x, y: r.y, w: r.w, h: r.h}, dim = nowPlaying || darkScene() || xmbScene() ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" ? 0.68 : darkScene() ? 0.55 : brightScene() ? 0.5 : 0.42) : col.sub;
 		if(!lyrics.lines) {
 			text(gr, !nowPlaying ? "Play a song to see its lyrics" : lyricsSearching ? "Looking for the lyrics\u2026" : "No lyrics found for this song", font, light, r.x + pad, r.y + Math.round(r.h * 0.4), w, Math.round(fonts.size * 4.6));
 			return;
@@ -2423,7 +2463,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			var y = r.y + top + row.y - pos;
 			if(y > r.y + r.h || y + row.h < r.y) return;
 			var over = lyrics.timed && zone("l-" + i, r.x + pad, y, w, row.h, box, {click: function() { lyricsHeld = 0; fb.PlaybackTime = lyrics.lines[i].time; lyrics.moved = true; self.lyricsTick(); }});
-			var ink = !lyrics.timed ? mixWhite(back, 0.9) : i == lyrics.current ? light : over ? mixWhite(back, 0.8) : i < lyrics.current ? mixWhite(back, swirls() ? 0.78 : darkScene() ? 0.68 : 0.55) : dim;
+			var ink = !lyrics.timed ? wordsTone(back, 0.9) : i == lyrics.current ? light : over ? wordsTone(back, 0.8) : i < lyrics.current ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" ? 0.78 : darkScene() ? 0.68 : 0.55) : dim;
 			row.parts.forEach(function(part, n) { text(gr, part.trim(), font, ink, r.x + pad, y + n * lh, w + px(8), lh, DT_LEFT, true); });
 		});
 		if(lyrics.source) text(gr, "Lyrics from " + lyrics.source, fonts.small, dim, r.x + pad, r.y + top + lyricsLayout.height - pos + px(10), w, px(24));
@@ -3174,7 +3214,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(!nowPlaying) return;
 		like(nowPlaying);
 	}
-	function smallIcon(gr, name, cx, cy, u, ink) { // u = one twelfth of half the icon
+	function smallIcon(gr, name, cx, cy, u, ink) { var far = 10 * u + 1; sprite(gr, "i" + name + "," + u + "," + ink, cx - far, cy - far, 2 * far, 2 * far, function(g, x, y) { drawSmallIcon(g, name, x + far, y + far, u, ink); }); }
+	function drawSmallIcon(gr, name, cx, cy, u, ink) { // u = one twelfth of half the icon
 		var l = function(a, b, c, d) { gr.DrawLine(cx + a * u, cy + b * u, cx + c * u, cy + d * u, 1.7 * u, ink); }, f = function(p) { gr.FillPolygon(ink, 0, p.map(function(v, i) { return (i % 2 ? cy : cx) + v * u; })); }, i, p = [];
 		gr.SetSmoothingMode(2);
 		if(name == "shuffle") { l(-8, 5, -4.5, 5); l(-4.5, 5, 3, -5); l(3, -5, 5, -5); f([4.5, -8, 8.5, -5, 4.5, -2]); l(-8, -5, -4.5, -5); l(-4.5, -5, -2, -1.7); l(0.8, 2, 3, 5); l(3, 5, 5, 5); f([4.5, 2, 8.5, 5, 4.5, 8]); }
@@ -4000,23 +4041,32 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			cover(gr, albumId(e.tracks[0]), e.handle, x, y, size, false);
 			if(!big) return;
 			var bar = Math.round(size * 0.27);
-			gr.FillGradRect(x, y + Math.round(size * 0.3), size, Math.round(size * 0.7) - bar + 1, 90, 0, 0xB0000000 | 0, 1);
-			round(gr, x, y + size - bar, size, bar, r, e.colour);
-			gr.FillSolidRect(x, y + size - bar, size, bar - r, e.colour);
+			sprite(gr, "c" + size + "," + e.colour, x, y + Math.round(size * 0.3), size, size - Math.round(size * 0.3), function(g, a, b) {
+				var end = b + size - Math.round(size * 0.3);
+				g.PushClip(a, b, size, end - bar - b + 1); // cut out of a larger one, a gradient can leave a line at its ends
+				g.FillGradRect(a - 2, b - 3, size + 4, Math.round(size * 0.7) - bar + 7, 90, 0, 0xB0000000 | 0, 1);
+				g.PopClip();
+				g.SetSmoothingMode(2);
+				g.FillRoundRect(a, end - bar, size, bar, r, r, e.colour);
+				g.SetSmoothingMode(0);
+				g.FillSolidRect(a, end - bar, size, bar - r, e.colour);
+			});
 			text(gr, e.name, fitted(gr, e.name, size * 0.125, size * 0.88), black, x + Math.round(size * 0.06), y + size - bar, Math.round(size * 0.9), bar);
 			return;
 		}
-		var cx = x + size / 2, cy = y + size * 0.42, t = 5 * k, l = function(a, b, c, d) { gr.DrawLine(x + a * k, y + b * k, x + c * k, y + d * k, t, white); };
-		round(gr, x, y, size, size, r, e.colour);
-		gr.SetSmoothingMode(2);
-		if(e.icon == "bolt") gr.FillPolygon(white, 0, [54, 14, 32, 44, 47, 44, 42, 66, 66, 33, 51, 33].map(function(v, i) { return (i % 2 ? y : x) + v * k; }));
-		else if(e.icon == "star") { var pts = []; for(var i = 0; i < 10; i++) { var rr = (i % 2 ? 11 : 26) * k, a = i * Math.PI / 5 - Math.PI / 2; pts.push(cx + rr * Math.cos(a), cy + rr * Math.sin(a)); } gr.FillPolygon(white, 0, pts); }
-		else if(e.icon == "ring") { gr.DrawEllipse(cx - 24 * k, cy - 24 * k, 48 * k, 48 * k, t, white); gr.FillEllipse(cx - 9 * k, cy - 9 * k, 18 * k, 18 * k, white); }
-		else if(e.icon == "moon") { gr.FillEllipse(cx - 24 * k, cy - 24 * k, 46 * k, 46 * k, white); gr.FillEllipse(cx - 8 * k, cy - 30 * k, 40 * k, 40 * k, e.colour); }
-		else if(e.icon == "road") { l(38, 18, 22, 66); l(62, 18, 78, 66); l(50, 22, 50, 32); l(50, 40, 50, 50); l(50, 58, 50, 66); }
-		else if(e.icon == "back") { gr.DrawEllipse(cx - 22 * k, cy - 22 * k, 44 * k, 44 * k, t, white); l(50, 42, 50, 28); l(50, 42, 60, 48); }
-		else { gr.DrawEllipse(cx - 25 * k, cy - 25 * k, 50 * k, 50 * k, t, white); gr.DrawEllipse(cx - 7 * k, cy - 7 * k, 14 * k, 14 * k, t, white); }
-		gr.SetSmoothingMode(0);
+		sprite(gr, "x" + e.icon + "," + size + "," + e.colour, x, y, size, size, function(gr, x, y) {
+			var cx = x + size / 2, cy = y + size * 0.42, t = 5 * k, l = function(a, b, c, d) { gr.DrawLine(x + a * k, y + b * k, x + c * k, y + d * k, t, white); };
+				gr.SetSmoothingMode(2);
+				gr.FillRoundRect(x, y, size, size, r, r, e.colour);
+			if(e.icon == "bolt") gr.FillPolygon(white, 0, [54, 14, 32, 44, 47, 44, 42, 66, 66, 33, 51, 33].map(function(v, i) { return (i % 2 ? y : x) + v * k; }));
+			else if(e.icon == "star") { var pts = []; for(var i = 0; i < 10; i++) { var rr = (i % 2 ? 11 : 26) * k, a = i * Math.PI / 5 - Math.PI / 2; pts.push(cx + rr * Math.cos(a), cy + rr * Math.sin(a)); } gr.FillPolygon(white, 0, pts); }
+			else if(e.icon == "ring") { gr.DrawEllipse(cx - 24 * k, cy - 24 * k, 48 * k, 48 * k, t, white); gr.FillEllipse(cx - 9 * k, cy - 9 * k, 18 * k, 18 * k, white); }
+			else if(e.icon == "moon") { gr.FillEllipse(cx - 24 * k, cy - 24 * k, 46 * k, 46 * k, white); gr.FillEllipse(cx - 8 * k, cy - 30 * k, 40 * k, 40 * k, e.colour); }
+			else if(e.icon == "road") { l(38, 18, 22, 66); l(62, 18, 78, 66); l(50, 22, 50, 32); l(50, 40, 50, 50); l(50, 58, 50, 66); }
+			else if(e.icon == "back") { gr.DrawEllipse(cx - 22 * k, cy - 22 * k, 44 * k, 44 * k, t, white); l(50, 42, 50, 28); l(50, 42, 60, 48); }
+			else { gr.DrawEllipse(cx - 25 * k, cy - 25 * k, 50 * k, 50 * k, t, white); gr.DrawEllipse(cx - 7 * k, cy - 7 * k, 14 * k, 14 * k, t, white); }
+			gr.SetSmoothingMode(0);
+		});
 		if(big) text(gr, e.name, fitted(gr, e.name, size * 0.14, size * 0.88), white, x + px(4), y + Math.round(size * 0.74), size - px(8), Math.round(size * 0.2), DT_CENTER);
 	}
 	function cardGrid(w) { var gap = px(18), n = Math.max(2, Math.floor((w + gap) / (px(126) + gap))); return {gap: gap, n: n, size: Math.floor((w - (n - 1) * gap) / n)}; }
@@ -4088,21 +4138,31 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	/* ---------- DJ: short themed sets from the library, introduced by a Windows voice ----------
 	   Everything is chosen and written here. Only when the listener switches it on, Claude writes the introductions; then the theme
-	   and the five songs of a set go to api.anthropic.com. */
-	var DJ_LIST = "Your DJ", DJ_SET = 5, dj = {on: false, sets: [], used: {}, themes: [], line: "", talking: 0, run: 0};
+	   and the songs of a set go to api.anthropic.com. */
+	var DJ_LIST = "Your DJ", dj = {on: false, sets: [], used: {}, themes: [], line: "", talking: 0, run: 0};
 	var djTalk = window.GetProperty("DJ talks", true), djVoice = window.GetProperty("DJ voice", ""), djClaude = window.GetProperty("DJ lines by Claude", false), djVoices = null;
+	/* How long a set is depends on its theme, on how long the songs are, and on the listener: heard to the end makes the next ones longer,
+	   skipped songs make them shorter, and after three in a row the DJ tries something else by itself. */
+	var djLength = window.GetProperty("DJ set length", 2), DJ_SIZES = {recent: [3, 5], back: [4, 7], never: [3, 5], liked: [5, 9], "new": [3, 6], artist: [3, 5], genre: [4, 8], age: [4, 8], mood: [5, 9]};
+	function djSize(id) {
+		var s = DJ_SIZES[id.split(":")[0]] || [4, 7], low = s[0], high = s[1];
+		if(djLength == 1) { low = 2; high = 4; } else if(djLength == 3) { low += 4; high += 5; }
+		return Math.max(2, Math.min(15, low + Math.floor(Math.random() * (high - low + 1)) + (dj.taste || 0)));
+	}
 	function any(list) { return list[Math.floor(Math.random() * list.length)]; }
 	function djIndex() { for(var i = 0; i < plman.PlaylistCount; i++) if(plman.GetPlaylistName(i) == DJ_LIST) return i; return -1; }
-	function djSample(list, most) { // unused songs in random order, not too many of one artist
+	function djSample(list, most, size) { // unused songs in random order, not too many of one artist
 		var rest = list.filter(function(t) { return !dj.used[songKey(t)]; }), out = [], count = {};
 		for(var j = rest.length - 1; j > 0; j--) { var k = Math.floor(Math.random() * (j + 1)), t = rest[j]; rest[j] = rest[k]; rest[k] = t; }
-		rest.some(function(t) { if((count[t.albumArtist] = (count[t.albumArtist] || 0) + 1) <= most) out.push(t); return out.length == DJ_SET; });
-		return out.length >= 4 ? out : null;
+		rest.some(function(t) { if((count[t.albumArtist] = (count[t.albumArtist] || 0) + 1) <= most) out.push(t); return out.length >= size + 4; });
+		// about half an hour at most, so fewer when the songs are long
+		var time = 0, kept = out.slice(0, size).filter(function(t, i) { time += t.length || 240; return i < 2 || time < (djLength == 3 ? 3600 : 2100); });
+		return kept.length >= Math.min(3, size) ? kept : null;
 	}
 	function monthsAgo(t) { var m = /^(\d{4})-(\d\d)/.exec(t.played || ""); return m ? (new Date().getFullYear() - m[1]) * 12 + new Date().getMonth() + 1 - m[2] : -1; }
 	function djThemes() {
 		getMixes(); // fills in when songs were played
-		var lib = getLibrary(), heard = {}, themes = [], add = function(id, title, list, lines, most) { var songs = list.length >= 4 ? djSample(list, most || 2) : null; if(songs) themes.push({id: id, title: title, tracks: songs, lines: lines}); };
+		var lib = getLibrary(), heard = {}, themes = [], add = function(id, title, list, lines, most) { var songs = list.length >= 4 && id.split(":")[0] != dj.avoid ? djSample(list, most || 2, djSize(id)) : null; if(songs) themes.push({id: id, title: title, tracks: songs, lines: lines}); };
 		recentRows().slice(0, 60).forEach(function(t) { heard[t.albumArtist] = true; });
 		add("recent", "On repeat", lib.tracks.filter(function(t) { return heard[t.albumArtist]; }), ["Let's stay close to what you have been playing lately. {title} by {artist}.", "You keep coming back to these artists, so let's keep them going. This is {artist}."]);
 		add("back", "Back in rotation", lib.tracks.filter(function(t) { return monthsAgo(t) >= 3; }), ["It's been a while since you heard these. We begin with {artist} and {title}{ago}.", "Time to dig a little deeper. You haven't played {title}{ago}. Here is {artist}."]);
@@ -4128,14 +4188,44 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var h = new Date().getHours();
 		return "Good " + (h < 12 ? "morning" : h < 18 ? "afternoon" : "evening") + ". " + any(["I'm your DJ, and everything you hear is from your own library. ", "It's your DJ. I went through your library and picked a few things for you. "]) + line;
 	}
+	function djDrop(from) { // takes the sets from this one on away again
+		var s = dj.sets[from], index = djIndex(), rows = [];
+		if(!s || index < 0) return;
+		for(var i = s.from; i < plman.PlaylistItemCount(index); i++) rows.push(i);
+		dj.sets.length = from;
+		plman.ClearPlaylistSelection(index);
+		plman.SetPlaylistSelection(index, rows, true);
+		plman.RemovePlaylistSelection(index, false);
+	}
+	function djHeard(now) { // was the last song skipped?
+		var last = dj.last;
+		dj.last = {item: now.item, set: now.set, began: Date.now(), length: fb.PlaybackLength, away: 0};
+		if(!last || now.item != last.item + 1) return false;
+		var part = (Date.now() - last.began - last.away) / 1000 / Math.max(30, last.length);
+		if(part > 0.5) { dj.skips = 0; if(now.set !== last.set && !last.set.skipped) dj.taste = Math.min(3, (dj.taste || 0) + 1); return false; }
+		dj.skips = (dj.skips || 0) + 1;
+		last.set.skipped = (last.set.skipped || 0) + 1;
+		if(dj.skips == 2) { // get something different ready
+			dj.taste = Math.max(-2, (dj.taste || 0) - 1);
+			dj.avoid = now.set.id.split(":")[0];
+			djDrop(now.number + 1);
+			dj.remark = any(["Okay, not your thing today. ", "I can take a hint. ", "Let's try something else. "]);
+			djAdd();
+			dj.avoid = "";
+		}
+		return dj.skips >= 3 && now.item != now.set.from;
+	}
 	function djAdd() { // one more set at the end of the list
 		var index = djIndex(), first = !dj.sets.length, themes = djThemes(), fresh = themes.filter(function(s) { return dj.themes.slice(-4).indexOf(s.id) < 0; });
 		if(!themes.length) { if(first) return false; dj.used = {}; themes = djThemes(); fresh = themes; if(!themes.length) return false; } // every song had its turn
-		var set = any(fresh.length ? fresh : themes);
+		var pool = fresh.length ? fresh : themes, kinds = {};
+		pool.forEach(function(t) { var k = t.id.split(":")[0]; (kinds[k] = kinds[k] || []).push(t); }); // first a kind, or the many moods would win most of the time
+		var set = any(kinds[any(Object.keys(kinds))]);
 		dj.themes.push(set.id);
 		set.tracks.forEach(function(t) { dj.used[songKey(t)] = true; });
 		set.from = plman.PlaylistItemCount(index);
-		set.line = djWrite(set, first);
+		set.line = (dj.remark || "") + djWrite(set, first && !dj.remark);
+		dj.remark = "";
 		dj.sets.push(set);
 		plman.InsertPlaylistItems(index, set.from, handles(set.tracks));
 		if(djClaude && djTalk && asks.key && asks.on) djAsk(set, first); else djPrepare(set);
@@ -4177,13 +4267,30 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(!dj.on) return;
 		var now = djNow();
 		if(!now) { if(Date.now() - dj.starting > 3000) { hush(); dj.on = false; } return; } // the listener chose something else
+		if(djHeard(now) && dj.sets[now.number + 1]) { dj.skips = 0; hush(); plman.ExecutePlaylistDefaultAction(djIndex(), dj.sets[now.number + 1].from); return; }
 		if(now.number == dj.sets.length - 1) djAdd();
 		if(now.item == now.set.from) { dj.line = now.set.line; if(djTalk) djSpeak(now.set); }
 		else if(dj.talking) hush();
 		if(page && page.source.type == "dj") window.Repaint();
 	}
 	/* The voice speaks over the beginning of the song, which gets quieter meanwhile. */
-	var speaker = null, sayTimer = 0, duck = null;
+	var speaker = null, sayTimer = 0, duck = null, speech = null; // speech: what is being said, or waits: {words} or {file, rate}, at = milliseconds said already
+	function holdVoice(on) { // the voice pauses together with the music, and goes on with it
+		if(dj.last) { if(on) dj.last.stopped = Date.now(); else if(dj.last.stopped) { dj.last.away += Date.now() - dj.last.stopped; dj.last.stopped = 0; } }
+		if(!speech || speech.held == on) return;
+		speech.held = on;
+		if(on) {
+			clearTimeout(sayTimer);
+			speech.since = Date.now();
+			if(speaker) try { speaker.Pause(); } catch(e) {}
+			if(filePlaying) { filePlaying = false; companion("Eole voice stop"); speech.at += Date.now() - speech.began; }
+			return;
+		}
+		if(speaker) { dj.talking += Date.now() - speech.since; try { speaker.Resume(); } catch(e) {} if(speech.watch) sayTimer = setTimeout(speech.watch, 200); }
+		else if(speech.file) playFile(speech.file, 150, speech.rate, Math.max(0, speech.at - 300)); // a little of the last word again
+		else say(speech.words, 150);
+	}
+	this.paused = function(on) { holdVoice(on); };
 	(function() { var left = window.GetProperty("DJ volume before", 999); if(left < 1 && left > -100) { fb.Volume = left; window.SetProperty("DJ volume before", 999); } })(); // the player was closed while the voice spoke
 	function windowsVoices() {
 		if(djVoices) return djVoices;
@@ -4195,6 +4302,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function say(words, wait) {
 		hush();
+		speech = {words: words, at: 0, held: false};
+		if(fb.IsPaused) { speech.held = true; return; }
 		sayTimer = setTimeout(function() {
 			try {
 				speaker = new ActiveXObject("SAPI.SpVoice");
@@ -4211,6 +4320,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 				if(done && Date.now() - dj.talking > 600 || Date.now() - dj.talking > 40000) { hush(); return; }
 				sayTimer = setTimeout(watch, 150);
 			};
+			if(speech) speech.watch = watch;
 			sayTimer = setTimeout(watch, 300);
 		}, wait || 10);
 	}
@@ -4234,8 +4344,9 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function hush() {
 		clearTimeout(sayTimer);
+		speech = null;
 		if(filePlaying) { filePlaying = false; companion("Eole voice stop"); }
-		if(speaker) { try { speaker.Speak("", 3); } catch(e) {} speaker = null; } // empties what is still to be said
+		if(speaker) { try { speaker.Resume(); speaker.Speak("", 3); } catch(e) {} speaker = null; } // empties what is still to be said
 		dj.talking = 0;
 		if(duck) { var d = duck; glideVolume(d.from, function() { window.SetProperty("DJ volume before", 999); if(duck === d) duck = null; }); }
 	}
@@ -4391,30 +4502,35 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			set.busy = false;
 			if(ok && words == set.line) { set.file = file; set.rate = rate; }
 			var now = djNow();
-			if(set.waiting && now && now.set === set && now.item == set.from && fb.PlaybackTime < 30) { set.waiting = false; if(set.file) playFile(set.file, 10, set.rate); else say(set.line, 10); }
+			if(set.waiting && now && now.set === set && now.item == set.from && (fb.PlaybackTime < 30 || fb.IsPaused)) { set.waiting = false; if(set.file) playFile(set.file, 10, set.rate); else say(set.line, 10); }
 		});
 	}
 	function djSpeak(set) {
 		if(!natural()) { say(set.line, 1100); return; }
 		if(set.file) playFile(set.file, 900, set.rate); else if(set.busy) set.waiting = true; else say(set.line, 1100);
 	}
-	function playFile(file, wait, rate) {
+	function playFile(file, wait, rate, from) {
 		hush();
+		from = from || 0;
+		speech = {file: file, rate: rate, at: from, began: 0, held: false};
+		if(fb.IsPaused) { speech.held = true; return; }
 		sayTimer = setTimeout(function() {
 			var seconds = 0;
-			try { seconds = Math.max(1, (utils.GetFileSize(VOICE_DIR + file) - 44) / 2 / rate); utils.WriteTextFile(VOICE_DIR + "say.txt", Math.round(1000 * Math.pow(10, (duck ? duck.from : fb.Volume) / 20)) + " " + file.charAt(3), false); } catch(e) { return; } // 16 bit, mono
+			try { seconds = Math.max(1, (utils.GetFileSize(VOICE_DIR + file) - 44) / 2 / rate) - from / 1000; if(seconds < 0.3) { hush(); return; } utils.WriteTextFile(VOICE_DIR + "say.txt", Math.round(1000 * Math.pow(10, (duck ? duck.from : fb.Volume) / 20)) + " " + file.charAt(3) + " " + Math.round(from), false); } catch(e) { return; } // 16 bit, mono
 			dj.talking = Date.now();
 			lower();
 			sayTimer = setTimeout(function() {
 				if(!companion("Eole voice play")) { hush(); return; }
 				filePlaying = true;
+				if(speech) speech.began = Date.now();
 				sayTimer = setTimeout(hush, seconds * 1000 + 250);
 			}, 450);
 		}, wait);
 	}
 	var filePlaying = false;
 	function openDj() { if(el.key && !elAsked) elLoad(); show({source: {key: "dj", type: "dj", name: "DJ"}, query: "", tracks: [], artists: [], albums: [], sort: "", descending: false, picked: -1}); }
-	function djBall(gr, x, y, d, live) { // a disc of light
+	function djBall(gr, x, y, d, live) { if(live) drawDjBall(gr, x, y, d, live); else sprite(gr, "d" + d, x, y, d, d, function(g, a, b) { drawDjBall(g, a, b, d, false); }); }
+	function drawDjBall(gr, x, y, d, live) { // a disc of light
 		gr.SetSmoothingMode(2);
 		[[1, RGB(20, 92, 190)], [0.82, RGB(38, 130, 226)], [0.62, RGB(70, 170, 245)], [0.42, RGB(150, 214, 255)]].forEach(function(c, i) { var s = d * c[0], o = live ? Math.sin(Date.now() / 260 + i) * d * 0.012 * i : 0; gr.FillEllipse(x + (d - s) / 2 + o, y + (d - s) / 2 - o, s - 1, s - 1, c[1]); });
 		gr.SetSmoothingMode(0);
@@ -4447,6 +4563,11 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var row = function(key, name, note, draw) { text(gr, name, fonts.semi, col.text, x, y, w - px(270), px(22)); var nl = wrapLines(gr, note, fonts.normal, w - px(270)).slice(0, 3); nl.forEach(function(l, i) { text(gr, l.trim(), fonts.normal, col.sub, x, y + px(22) + i * px(20), w - px(260), px(20)); }); draw(y + px(6)); y += px(36) + nl.length * px(20); };
 		var turn = function(key, on, run) { return function(yy) { zone(key, x + w - px(48), yy - px(4), px(48), px(30), box, {click: run}); toggle(gr, x + w - px(40), yy, px(38), px(21), on); }; };
 		row("talk", "Talk between sets", "The music gets quieter while the voice speaks.", turn("p-djtalk", djTalk, function() { djTalk = !djTalk; window.SetProperty("DJ talks", djTalk); if(!djTalk) hush(); window.Repaint(); }));
+		row("length", "Length of a set", ["", "Two to four songs.", "Three to nine songs, depending on the theme and on what you skip.", "Seven to fourteen songs."][djLength], function(yy) {
+			var names = ["", "Short", "Changing", "Long"], fw = px(230), fx = x + w - fw, on = zone("p-djlength", fx, yy, fw, px(34), box, {click: function() { openMenu([1, 2, 3].map(function(n) { return {label: names[n], mark: djLength == n, run: function() { djLength = n; window.SetProperty("DJ set length", n); var now = djNow(); if(now && dj.sets[now.number + 1]) { djDrop(now.number + 1); djAdd(); } window.Repaint(); }}; }), fx, yy + px(38)); }});
+			round(gr, fx, yy, fw, px(34), px(5), on ? col.line : col.chip);
+			text(gr, names[djLength], fonts.normal, col.text, fx + px(12), yy, fw - px(24), px(34));
+		});
 		if(djTalk) {
 			var list = windowsVoices(), who = natural(), shown = who ? who.name + " (" + who.pack.name + ")" : !/^(Natural|ElevenLabs): /.test(djVoice) && djVoice || (list.length ? "Windows voice" : "No voice found");
 			voicePacks.forEach(function(k, n) {
@@ -4470,7 +4591,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 				text(gr, shown, fonts.normal, col.text, fx + px(12), yy, fw - px(24), px(34));
 			});
 			if(who && who.el) row("lively", "Lively speech", "Uses the more expressive Eleven v3. Off is the steadier Multilingual v2.", turn("p-djlively", el.lively, function() { el.lively = !el.lively; saveEl(); pickVoice(djVoice); }));
-			row("claude", "Introductions by Claude", asks.key ? "Livelier than the built-in ones. Sends the theme and the five songs of every set and costs about " + money((500 * askModel().price[0] + 500 * askModel().price[1]) / 1e6) + " per set." : "Livelier than the built-in ones, but needs the API key of the AI playlists.", turn("p-djclaude", djClaude && !!asks.key, function() { if(!asks.key) { enterKey(); return; } djClaude = !djClaude; window.SetProperty("DJ lines by Claude", djClaude); window.Repaint(); }));
+			row("claude", "Introductions by Claude", asks.key ? "Livelier than the built-in ones. Sends the theme and the songs of every set and costs about " + money((500 * askModel().price[0] + 500 * askModel().price[1]) / 1e6) + " per set." : "Livelier than the built-in ones, but needs the API key of the AI playlists.", turn("p-djclaude", djClaude && !!asks.key, function() { if(!asks.key) { enterKey(); return; } djClaude = !djClaude; window.SetProperty("DJ lines by Claude", djClaude); window.Repaint(); }));
 		}
 		pageScroll.limit(y - top + px(24) - p.h);
 		scrollbar(gr, pageScroll, box, "page");
@@ -4966,16 +5087,18 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			var tx = x + i % n * (tw + gap), ty = y + Math.floor(i / n) * (th + gap);
 			if(ty > box.y + box.h || ty + th < box.y) return;
 			var over = zone("e-" + i, tx, ty, tw, th, box, {click: e.open}), key = e.id + "|" + s, image = covers[key];
-			round(gr, tx, ty, tw, th, px(8), over ? mixWhite(e.colour, 0.1) : e.colour);
 			if(image === undefined) coverQueue.push({key: key, handle: e.handle, size: s, circle: false});
 			else if(image === false && e.more.length) { var other = e.more.shift(); e.handle = other.handle; e.id = albumId(other); setTimeout(function() { repaint(self.page); }, 30); } // this song has no cover, the next one may
-			if(image) {
-				gr.PushClip(tx, ty, tw - 1, th - 1);
-				gr.SetInterpolationMode(7);
-				gr.DrawImage(image, tx + tw - Math.round(s * 0.84), ty + th - Math.round(s * 0.86), s, s, 0, 0, s, s, 25, 255);
-				gr.SetInterpolationMode(0);
-				gr.PopClip();
-			}
+			var shade1 = over ? mixWhite(e.colour, 0.1) : e.colour;
+			if(!image) round(gr, tx, ty, tw, th, px(8), shade1);
+			else sprite(gr, "g" + [e.id, s, tw, th, shade1], tx, ty, tw, th, function(g, a, b) {
+				g.SetSmoothingMode(2);
+				g.FillRoundRect(a, b, tw, th, px(8), px(8), shade1);
+				g.PushClip(a, b, tw - 1, th - 1);
+				g.SetInterpolationMode(7);
+				g.DrawImage(image, a + tw - Math.round(s * 0.84), b + th - Math.round(s * 0.86), s, s, 0, 0, s, s, 25, 255);
+				g.PopClip();
+			});
 			var lines = wrapLines(gr, e.name, fonts.title, tw - Math.round(s * 0.7) - px(20)).slice(0, 2), lh = Math.round(fonts.size * 2.1);
 			lines.forEach(function(l, k) { text(gr, l.trim(), fonts.title, GetGrey(255), tx + px(15), ty + px(10) + k * lh, k ? tw - s : tw - px(26), lh); });
 		});
@@ -5374,7 +5497,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		pageScroll.limit(y - top + px(16) - p.h);
 		scrollbar(gr, pageScroll, box, "page");
 	}
-	function playBall(gr, x, y, b) {
+	function playBall(gr, x, y, b) { sprite(gr, "b" + b + "," + GREEN, x, y, b, b, function(g, p, q) { drawPlayBall(g, p, q, b); }); }
+	function drawPlayBall(gr, x, y, b) {
 		gr.SetSmoothingMode(2);
 		gr.FillEllipse(x, y, b - 1, b - 1, GREEN);
 		gr.FillPolygon(GetGrey(0), 0, [x + b * 0.39, y + b * 0.29, x + b * 0.39, y + b * 0.71, x + b * 0.73, y + b * 0.5]);
@@ -5671,8 +5795,10 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(modalScroll.pos > 0) gr.FillSolidRect(x, y + headH - 1, w, 1, col.line);
 		scrollbar(gr, modalScroll, body, "modalArea");
 	}
-	function toggle(gr, x, y, w, h, on) {
-		round(gr, x, y, w, h, h, on ? GREEN : dark ? GetGrey(80) : GetGrey(195));
+	function toggle(gr, x, y, w, h, on) { sprite(gr, "t" + [w, h, !!on, on ? GREEN : dark], x, y, w, h, function(g, a, b) { drawToggle(g, a, b, w, h, on); }); }
+	function drawToggle(gr, x, y, w, h, on) {
+		gr.SetSmoothingMode(2);
+		gr.FillRoundRect(x, y, w, h, Math.floor(h / 2) - 1, Math.floor(h / 2) - 1, on ? GREEN : dark ? GetGrey(80) : GetGrey(195));
 		var gap = Math.max(2, Math.round(h * 0.11)), d = h - 2 * gap; // the same distance above, below and at the end
 		gr.SetSmoothingMode(2);
 		gr.SetInterpolationMode(7);
@@ -5878,9 +6004,13 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		round(gr, x, y, w, ch, px(8), col.card);
 		[["Dense", 0, 5, 4], ["Default", 3, 4, 3], ["Spacious", 6, 3, 2]].forEach(function(d) {
 			var cx = Math.round(x + cell * (d[1] + 0.5)), fw = Math.min(px(86), Math.round(cell * 1.3)), fh = px(64), fx = Math.max(x + px(8), Math.min(x + w - fw - px(8), cx - Math.round(fw / 2))), fy = y + px(20), g = px(3), bw = Math.floor((fw - g * (d[2] + 1)) / d[2]), bh = Math.floor((fh - g * (d[3] + 1)) / d[3]);
-			round(gr, fx, fy, fw, fh, px(3), col.sub);
-			round(gr, fx + 1, fy + 1, fw - 2, fh - 2, px(3), col.page);
+			sprite(gr, "z" + [d[0], fw, fh, col.sub, col.page], fx, fy, fw, fh, function(gr, fx, fy) {
+			gr.SetSmoothingMode(2);
+			gr.FillRoundRect(fx, fy, fw, fh, px(3), px(3), col.sub);
+			gr.FillRoundRect(fx + 1, fy + 1, fw - 2, fh - 2, px(3), px(3), col.page);
+			gr.SetSmoothingMode(0);
 			for(var a = 0; a < d[2]; a++) for(var b = 0; b < d[3]; b++) gr.FillSolidRect(fx + g + a * (bw + g), fy + g + b * (bh + g), bw, bh, dark ? GetGrey(95) : GetGrey(180));
+			});
 			text(gr, d[0], fonts.semi, col.text, fx - px(20), fy + fh + px(8), fw + px(40), px(24), DT_CENTER);
 		});
 		gr.FillSolidRect(Math.round(x + cell / 2), y + px(136), Math.round(cell * 6), 1, col.line);
@@ -6101,7 +6231,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 25, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 26, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
@@ -6238,7 +6368,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function drawMain(gr) {
 		var f = self.frame;
 		partNow = "main";
-		if(self.page) { drawPage(gr); corners(gr, f.main); }
+		if(self.page) { seen = [f.main.y, f.main.y + f.main.h]; try { drawPage(gr); } finally { seen = null; } corners(gr, f.main); }
 		else if(self.lyricsArea) { drawLyricsView(gr); drawLyricsBar(gr, self.lyricsArea); if(!full) corners(gr, f.main); }
 		else if(glassOn()) { surf(gr, "page", f.main.x, f.main.y, f.main.w, f.main.h); corners(gr, f.main); }
 		else round(gr, f.main.x, f.main.y, f.main.w, f.main.h, px(9), col.page);

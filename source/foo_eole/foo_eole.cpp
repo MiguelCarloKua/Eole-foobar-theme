@@ -599,8 +599,9 @@ struct commands final : mainmenu_commands {
 		if (!sound) return;
 		sound(nullptr, nullptr, 0);
 		if (held) { HeapFree(GetProcessHeap(), 0, held); held = nullptr; }
-		float what[2] = {1000, 0}; char name[] = "\\wsh-data\\eole-voice\\set0.wav";
-		if (!play || readNumbers("\\wsh-data\\eole-voice\\say.txt", what, 2) < 2) return;
+		float what[3] = {1000, 0, 0}; // loudness, file, and from where on, in milliseconds
+		 char name[] = "\\wsh-data\\eole-voice\\set0.wav";
+		if (!play || readNumbers("\\wsh-data\\eole-voice\\say.txt", what, 3) < 2) return;
 		name[sizeof name - 6] = (char)('0' + (what[1] > 0 && what[1] < 10 ? (int)what[1] : 0));
 		if (!profileFile(path, 1024, name)) return;
 		HANDLE f = CreateFileW(path, 0x80000000u, 7, nullptr, 3, 0, nullptr);
@@ -620,6 +621,8 @@ struct commands final : mainmenu_commands {
 		for (DWORD i = 0; i < n; i++) { int v = x[i] < 0 ? -x[i] : x[i]; if (v > peak) peak = v; }
 		double by = 29000.0 / peak * (level < 0 ? 0 : level > 1000 ? 1 : level / 1000);
 		for (DWORD i = 0; i < n; i++) x[i] = (short)(x[i] * by);
+		DWORD begin = what[2] > 0 ? (DWORD)(*(DWORD*)(held + 24) * (double)what[2] / 1000) * (held[22] ? held[22] : 1) : 0; // goes on after a pause
+		if (begin) { if (begin + 100 >= n) return; memmove(x, x + begin, (n - begin) * 2); n -= begin; for (DWORD i = 0; i < 400 && i < n; i++) x[i] = (short)(x[i] * (int)i / 400); *(DWORD*)(held + 40) = n * 2; *(DWORD*)(held + 4) = n * 2 + 36; }
 		sound((const wchar_t*)held, nullptr, 7); // from memory, at once, no other sound instead
 	}
 	// The look has changed. The old pictures are left to the system, windows may still be showing them.
@@ -719,7 +722,7 @@ struct about final : componentversion {
 	STATIC_SERVICE(id_version)
 	void get_file_name(string_base& out) override { put(out, g_file); }
 	void get_component_name(string_base& out) override { put(out, "Eole companion"); }
-	void get_component_version(string_base& out) override { put(out, "1.9"); }
+	void get_component_version(string_base& out) override { put(out, "1.10"); }
 	void get_about_message(string_base& out) override { put(out, "Karaoke, song transitions, equalizer, spatial audio, menus, tray and window icon for the Eole theme.\nKaraoke removes what both speakers share, so it needs stereo music. Backing vocals and echo stay."); }
 };
 
