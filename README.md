@@ -1,3 +1,31 @@
+# Eole new look
+
+A different look for the [Eole theme](https://github.com/Ottodix/Eole-foobar-theme) by Ottodix and its contributors, for foobar2000 64-bit (2.26 or newer) on Windows 10 and 11. This is a personal fork, not the official theme.
+
+![Cover Flow with an album turned over](pictures/cover-flow.jpg)
+
+![Lyrics in full screen](pictures/lyrics.jpg)
+
+**What is different:** one window with a library sidebar, pages and a queue, Home with mixes, Cover Flow, synced lyrics with visualizers, karaoke, a DJ, an equalizer, spatial audio, a compact player, colors and glass, and library tools.
+
+## Get it
+
+1. Install the original theme as described [below](#installation), if you do not have it yet.
+2. Download `eole-new-look-….zip` from the [newest release](../../releases/latest). Do not unpack it.
+3. Close foobar2000 and unpack the zip into your profile folder (`%AppData%\foobar2000-v2`), replacing the files there. Keep a copy of `themes\eole` first.
+
+After that, new versions show up in the player: Home > **Update available**, or Settings > Updates. Nothing is installed without a click, and a backup is kept.
+
+## Source
+
+- `themes/eole/js/JSdrawer.js` is most of the new look.
+- `source/foo_eole` is the small component `foo_eole.dll` (sound, tray icon, menus). Build it with `build.sh`.
+- `source/visuals` is the renderer of the visualizers and Cover Flow (`JSvisuals.wasm`).
+
+It has been tested with the real foobar2000 on Linux (Wine).
+
+---
+
 # Eole Foobar theme - x64 HiDPI version
 
 This is a community-maintained skin for the [foobar2000](https://www.foobar2000.org) audio player. 

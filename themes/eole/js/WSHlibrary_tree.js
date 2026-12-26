@@ -4813,6 +4813,7 @@ function on_mouse_wheel(step, stepstrait, delta) {
 	if(utils.IsKeyPressed(VK_SHIFT)) {
 		ui.setRowPadding(ui.row_p+intern_step);
 	} else if(utils.IsKeyPressed(VK_CONTROL)) { // zoom all elements
+		EoleZoom(intern_step); return;
 		var zoomStep = 1;
 		var previous = globalProperties.fontAdjustement;
 		if(!timers.mouseWheel) {

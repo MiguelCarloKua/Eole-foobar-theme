@@ -526,6 +526,7 @@ function on_mouse_wheel(step, stepstrait, delta){
 	if(typeof(stepstrait) == "undefined" || typeof(delta) == "undefined") intern_step = step;
 	else intern_step = stepstrait/delta;
 	if(utils.IsKeyPressed(VK_CONTROL)) { // zoom all elements
+		EoleZoom(intern_step); return;
 		var zoomStep = 1;
 		var previous = globalProperties.fontAdjustement;
 		if(!timers.mouseWheel) {

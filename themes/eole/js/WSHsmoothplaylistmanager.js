@@ -571,7 +571,7 @@ oScrollbar = function(themed) {
 			var hoverThumbWidth = scrollbarThumbSize(cScrollBar.hoverWidth);
 			var thumbX = Math.max(0, this.cursorw - 2 * thumbWidth);
 			var thumbHeight = this.cursorh - cScrollBar.marginTop - cScrollBar.marginBottom;
-			gb.FillSolidRect(thumbX, cScrollBar.marginTop, thumbWidth, thumbHeight, colors.scrollbar_normal_cursor);
+			scrollbarPill(gb, Math.ceil(this.cursorw), cScrollBar.marginTop, 6, thumbHeight, colors.scrollbar_normal_cursor);
         this.cursorImage_normal.ReleaseGraphics(gb);
 
         // hover cursor Image
@@ -592,7 +592,7 @@ oScrollbar = function(themed) {
         } else {
             //gb.FillSolidRect(1, 0, this.cursorw-2, this.cursorh, blendColors(this.color_txt, this.color_bg, 0.3) & 0x88ffffff);
             //gb.DrawRect(1, 0, this.cursorw-2 - 1, this.cursorh - 1, 1.0, this.color_txt & 0x44ffffff);
-            gb.FillSolidRect(Math.max(0, this.cursorw - hoverThumbWidth), 0, hoverThumbWidth, this.cursorh, colors.scrollbar_hover_cursor);
+            scrollbarPill(gb, Math.ceil(this.cursorw), cScrollBar.marginTop, 8, thumbHeight, colors.scrollbar_hover_cursor);
         };
         this.cursorImage_hover.ReleaseGraphics(gb);
 
@@ -1622,20 +1622,23 @@ oBrowser = function(name) {
 	}
 	this.startTimer = function(){
 		this.resetTimer();
-		try{
-			this.timerStartTime = Date.now();
-		}catch(e){}
-		brw.timerCounter = 0;
-		this.g_time = setInterval(function() {
-			brw.timerCounter++;
-			//Restart if the animation is desyncronised
-			try{
-				if(Math.abs(brw.timerStartTime+brw.timerCounter*globalProperties.refreshRate-Date.now())>500){
-					brw.startTimer();
-				}
-			}catch(e){}
-			brw.timerScript();
-		}, globalProperties.refreshRate);
+		this.g_time = EoleMotion.start();
+	}
+	this.scrollStep = function(dt) {
+		if(!window.IsVisible || !g_first_populate_launched) return;
+		scroll = check_scroll(scroll);
+		if(scroll_prev != scroll) brw.scrollbar.updateScrollbar();
+		scroll_prev = scroll;
+		if(scroll_ == scroll) {
+			isScrolling = false;
+			return;
+		}
+		scroll_ = EoleMotion.step(scroll_, scroll, 1 - 1 / Math.max(1, properties.scrollSmoothness), dt);
+		isScrolling = scroll_ != scroll;
+		if(brw.rows.length > 0) brw.getlimits();
+		repaintforced = true;
+		repaint_main = true;
+		window.Repaint();
 	}
     this.timerScript = function() {
 
@@ -1669,21 +1672,6 @@ oBrowser = function(name) {
             repaint_1 = true;
         };
 
-        scroll = check_scroll(scroll);
-        if(Math.abs(scroll - scroll_) >= 1){
-            scroll_ += (scroll - scroll_) / properties.scrollSmoothness;
-            repaint_1 = true;
-            isScrolling = true;
-            //
-            if(scroll_prev != scroll) brw.scrollbar.updateScrollbar();
-        } else {
-            if(isScrolling) {
-                if(scroll_< 1) scroll_ = 0;
-                isScrolling = false;
-                repaint_1 = true;
-            };
-        };
-
         if(repaint_1){
             if(brw.rows.length > 0) brw.getlimits();
             repaintforced = true;
@@ -1691,7 +1679,6 @@ oBrowser = function(name) {
             window.Repaint();
         };
 
-        scroll_prev = scroll;
     }
 
 	this.context_menu = function(x, y, id) {
@@ -2415,6 +2402,7 @@ function on_mouse_wheel(step){
     }
 
 	if (utils.IsKeyPressed(VK_CONTROL)) { // zoom all elements
+		EoleZoom(intern_step); return;
 		var zoomStep = 1;
 		var previous = globalProperties.fontAdjustement;
 		if(!timers.mouseWheel) {

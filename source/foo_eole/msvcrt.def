@@ -1,0 +1,9 @@
+LIBRARY msvcrt.dll
+EXPORTS
+sin
+cos
+memcpy
+memmove
+memset
+tan
+pow

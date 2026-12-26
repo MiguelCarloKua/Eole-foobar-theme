@@ -3545,20 +3545,22 @@ oBrowser = function(name) {
 	}
 	this.startTimer = function(){
 		this.resetTimer();
-		try{
-			this.timerStartTime = Date.now();
-		}catch(e){}
-		brw.timerCounter = 0;
-		this.g_time = setInterval(function() {
-			brw.timerCounter++;
-			//Restart if the animation is desyncronised
-			try{
-				if(Math.abs(brw.timerStartTime+brw.timerCounter*globalProperties.refreshRate-Date.now())>500){
-					brw.startTimer();
-				}
-			}catch(e){}
-			brw.timerScript();
-		}, globalProperties.refreshRate);
+		this.g_time = EoleMotion.start();
+	}
+	this.scrollStep = function(dt) {
+		if(!window.IsVisible || !g_first_populate_launched) return;
+		scroll = check_scroll(scroll);
+		if(scroll_prev != scroll) brw.scrollbar.updateScrollbar();
+		scroll_prev = scroll;
+		if(scroll_ == scroll) {
+			isScrolling = false;
+			return;
+		}
+		scroll_ = EoleMotion.step(scroll_, scroll, 1 - 1 / Math.max(1, properties.scrollSmoothness), dt);
+		isScrolling = scroll_ != scroll;
+		repaintforced = true;
+		repaint_main = true;
+		window.Repaint();
 	}
     this.timerScript = function() {
         if(!g_first_populate_launched) {
@@ -3588,24 +3590,6 @@ oBrowser = function(name) {
             repaint_1 = true;
         };
 
-        scroll = check_scroll(scroll);
-        if(Math.abs(scroll - scroll_) >= 5){
-            scroll_ += (scroll - scroll_) / properties.scrollSmoothness;
-            isScrolling = true;
-            repaint_1 = true;
-            if(scroll_prev != scroll) brw.scrollbar.updateScrollbar();
-        } else {
-            if(scroll_ != scroll) {
-                scroll_ = scroll; // force to scroll_ value to fixe the 5.5 stop value for expanding album action
-                repaint_1 = true;
-            };
-            if(isScrolling) {
-                if(scroll_< 1) scroll_ = 0;
-                isScrolling = false;
-                repaint_1 = true;
-            };
-        };
-
         if(brw.group_unrequested_loading) {
 			brw.group_unrequested_loading=false;
 			repaint_1 = true;
@@ -3617,7 +3601,6 @@ oBrowser = function(name) {
             window.Repaint();
         };
 
-        scroll_prev = scroll;
     }
 
 	this.item_context_menu = function(x, y, albumIndex) {
@@ -4671,6 +4654,7 @@ function on_mouse_wheel(step, stepstrait, delta){
 		brw.setRowHeight(intern_step);
     } else {
         if(utils.IsKeyPressed(VK_CONTROL)) { // zoom all elements)
+		EoleZoom(intern_step); return;
             var zoomStep = 1;
             var previous = globalProperties.fontAdjustement;
             if(!timers.mouseWheel) {

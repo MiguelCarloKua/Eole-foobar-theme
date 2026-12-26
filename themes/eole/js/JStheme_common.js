@@ -1,3 +1,151 @@
+/* The listener's own colours (Settings). One accent, and backgrounds for the dark and the light theme. */
+var EoleColours = {
+	file: fb.ProfilePath + "wsh-data\\eole-colours.json",
+	standard: {accent: "2FCB6E", dark: {page: "1E1E1E", panel: "121212", frame: "000000"}, light: {page: "FFFFFF", panel: "F8F8F8", frame: "E0E0E0"}},
+	own: {dark: {}, light: {}},
+	read: function(value) {
+		try { var v = JSON.parse(value === undefined ? utils.FileExists(this.file) ? utils.ReadTextFile(this.file) : "{}" : value); this.own = {accent: v.accent, dark: v.dark || {}, light: v.light || {}, surface: v.surface, back: v.back, picture: v.picture, header: v.header, clear: v.clear, blur: v.blur, grad: v.grad, view: v.view, viewOn: v.viewOn, style: v.style, mine: v.mine}; } catch(e) {}
+	},
+	hex: function(name, dark) {
+		var own = name == "accent" ? this.own.accent : this.own[dark ? "dark" : "light"][name];
+		return /^[0-9A-F]{6}$/i.test(own || "") ? own.toUpperCase() : name == "accent" ? this.standard.accent : this.standard[dark ? "dark" : "light"][name];
+	},
+	get: function(name, dark) { return (0xFF000000 | parseInt(this.hex(name, dark), 16)) | 0; },
+	changed: function(name, dark) { return this.hex(name, dark) != (name == "accent" ? this.standard.accent : this.standard[dark ? "dark" : "light"][name]); },
+	set: function(name, dark, hex) {
+		var place = name == "accent" ? this.own : this.own[dark ? "dark" : "light"];
+		if(hex) place[name] = hex; else delete place[name];
+	},
+	save: function() {
+		utils.WriteTextFile(this.file, JSON.stringify(this.own), false);
+		window.NotifyOthers("eole_colours", JSON.stringify(this.own));
+	}
+};
+EoleColours.read();
+/* Panels nobody sees yet cost start-up time. Their script is read when they are shown for the first time.
+   The panels of the layout call include() for it as their last step, so that is where it waits. */
+(function() {
+	var later = /[\\\/](WSHfilter(_alt)?|WSHlibrary_tree|WSHsmoothplaylistmanager|WSHplaylistheader|WSHsmoothplaylist_trackinfos|SMPbiography|WSHlyrics_title|WSHnowplaying)\.js$/i, all = globalThis, read = all.include;
+	// These change settings that every panel stores for itself.
+	var settings = /^(setGlobalParameter|use_|colors|enableResizableBorders|show(FiltersTogglerBtn|InLibrary)|MemSolicitation|thumbnailWidthMax|coverCacheWidthMax|display_toggle_buttons|libraryFilter_tagMode|DiskCacheState|LoadAll|adapt_to_playlist|lyrics_cover_style|smoothProgressChanged|Right_panel_follow|playRandom|SetRandom|save_filter_state|playlist_titleformat|bio_stick)|(dark_theme$|_customGroup_label$|^wallpaper)/;
+	all.include = function(path) {
+		if(!later.test(String(path))) return read.apply(this, arguments);
+		var args = arguments, waiting = true, stub = {};
+		var load = function() {
+			if(!waiting) return;
+			waiting = false;
+			["on_paint", "on_notify_data"].forEach(function(name) { if(all[name] === stub[name]) all[name] = undefined; });
+			read.apply(all, args);
+			if(typeof on_size === "function") on_size(window.Width, window.Height);
+			if(typeof eoleWrapPanel === "function") eoleWrapPanel();
+			window.Repaint();
+		};
+		all.on_paint = stub.on_paint = function() { setTimeout(load, 0); };
+		all.on_notify_data = stub.on_notify_data = function(name, info) {
+			if(name === "eole_colours") EoleColours.read(info);
+			else if(name === "set_font") window.SetProperty("GLOBAL Font Adjustement", info);
+			else if(settings.test(name)) { load(); if(all.on_notify_data) all.on_notify_data(name, info); }
+		};
+	};
+})();
+// Time-based motion shared by the scrolling panels. Speeds are expressed per 40 ms
+// (the original frame length), so user settings keep their feel at any frame rate.
+var EoleMotion = {
+	interval: 15, // about 60 fps; 16 can round up to two Windows timer ticks
+	baseFrame: 40,
+	// Share of the distance left after dt ms, given the share left after one base frame.
+	remaining: function(perFrame, dt) {
+		return perFrame <= 0 ? 0 : Math.pow(perFrame, dt / this.baseFrame);
+	},
+	step: function(current, target, perFrame, dt) {
+		var next = target - (target - current) * this.remaining(perFrame, dt);
+		return Math.abs(target - next) < 0.5 ? target : next;
+	},
+	// Limits the jump after a stall or an idle period.
+	elapsed: function(since, now) {
+		var dt = now - since;
+		return dt < 0 || dt > 100 ? this.baseFrame : dt;
+	},
+	// Scrolling runs every tick; the rest of the panel's timer work keeps its 40 ms pace.
+	start: function() {
+		var last = Date.now(), lastScript = last;
+		return setInterval(function() {
+			var now = Date.now(), dt = EoleMotion.elapsed(last, now);
+			last = now;
+			brw.scrollStep(dt);
+			var due = now - lastScript;
+			if(due < 0 || due >= EoleMotion.baseFrame) {
+				lastScript = due > 0 && due < 2 * EoleMotion.baseFrame ? lastScript + EoleMotion.baseFrame : now;
+				brw.timerScript();
+			}
+		}, this.interval);
+	}
+};
+// Ctrl + mouse wheel: the outer layout container zooms every panel at once.
+function EoleZoom(step) { window.NotifyOthers("eole_zoom", step > 0 ? 1 : -1); }
+var EoleQueue = {
+	add: function(tracks) {
+		for(var i = 0; i < tracks.Count; i++) plman.AddItemToPlaybackQueue(tracks[i]);
+	},
+	// Goes in front of what is already queued.
+	playNext: function(tracks) {
+		var waiting = plman.GetPlaybackQueueContents();
+		plman.FlushPlaybackQueue();
+		this.add(tracks);
+		waiting.forEach(function(item) {
+			if(item.PlaylistIndex >= 0 && item.PlaylistItemIndex >= 0) plman.AddPlaylistItemToPlaybackQueue(item.PlaylistIndex, item.PlaylistItemIndex);
+			else plman.AddItemToPlaybackQueue(item.Handle);
+		});
+	}
+};
+// Marks the sorted column, after its title.
+var EoleSortArrow = function(gr, x, middle, descending, colour) {
+	var u = EoleScaling.scale(1), w = 9 * u, h = 5 * u, y = middle - Math.round(h / 2);
+	gr.SetSmoothingMode(2);
+	if(descending) gr.FillPolygon(colour, 0, [x, y, x + w, y, x + w / 2, y + h]);
+	else gr.FillPolygon(colour, 0, [x, y + h, x + w, y + h, x + w / 2, y]);
+	gr.SetSmoothingMode(0);
+};
+// Short press animation for icon buttons: shrink, overshoot, settle.
+var EolePop = {
+	duration: 320,
+	frames: [[0, 1], [0.3, 0.78], [0.65, 1.14], [1, 1]],
+	scale: function(target, now) {
+		if(!target.popStart) return 1;
+		var t = (now - target.popStart) / this.duration;
+		if(t < 0 || t >= 1) return 1;
+		for(var i = 1; i < this.frames.length; i++) {
+			var a = this.frames[i - 1], b = this.frames[i];
+			if(t <= b[0]) {
+				var p = (t - a[0]) / (b[0] - a[0]);
+				p = p * p * (3 - 2 * p);
+				return a[1] + (b[1] - a[1]) * p;
+			}
+		}
+		return 1;
+	},
+	start: function(target) {
+		if(target.popTimer) clearInterval(target.popTimer);
+		target.popStart = Date.now();
+		var repaint = function() {
+			var x = target.x < 0 ? window.Width + target.x : target.x, pad = Math.ceil(Math.max(target.w, target.h) * 0.1) + 1;
+			window.RepaintRect(x - pad, target.y - pad, target.w + 2 * pad, target.h + 2 * pad);
+		};
+		target.popTimer = setInterval(function() {
+			if(Date.now() - target.popStart >= EolePop.duration) {
+				clearInterval(target.popTimer);
+				target.popTimer = false;
+				target.popStart = 0;
+			}
+			repaint();
+		}, 15);
+	},
+	draw: function(gr, target, img, x, y, w, h, alpha) {
+		var s = this.scale(target, Date.now());
+		var dw = Math.round(w * s), dh = Math.round(h * s);
+		gr.DrawImage(img, x + Math.round((w - dw) / 2), y + Math.round((h - dh) / 2), dw, dh, 0, 0, img.Width, img.Height, 0, alpha);
+	}
+};
 var theme_name = "eole";
 
 var ProfilePath = fb.ProfilePath;
@@ -38,7 +186,7 @@ var globalProperties = {
 	tooltip_delay:500,
 	tooltip_button_delay:500,
 	fontAdjustement_min:-5,
-	fontAdjustement_max:5,
+	fontAdjustement_max:20,
     fontAdjustement: window.GetProperty("GLOBAL Font Adjustement", 0),
 	// Opt-in only: disabled means the original callback-driven progress and its rasterization are used unchanged.
 	smoothProgress: window.GetProperty("GLOBAL Smooth progress bars", false) === true,
@@ -681,6 +829,8 @@ function get_colors_global(){
 	if(typeof brw !== 'undefined' && brw && brw.groups) {
 		for(var wallpaper_group = 0; wallpaper_group < brw.groups.length; wallpaper_group++) brw.groups[wallpaper_group].g_wallpaperImg = null;
 	}
+	var own_dark = !!(properties.darklayout || properties.stick2darklayout);
+	if(EoleColours.changed("page", own_dark)) colors.normal_bg = colors.lightgrey_bg = EoleColours.get("page", own_dark);
 }
 //Files, Folders, FileSystemObject ----------------------------------------------------
 oFileSystObject = function () {
@@ -871,17 +1021,31 @@ oTooltip = function (varName) {
         if (typeof tooltip !== 'undefined' && tooltip === this.tooltip) return;
         if (typeof EoleScaling === 'undefined') return;
         // Apply the Ctrl+wheel global font adjustment in addition to the interface scale.
-        var size = Math.max(1, EoleScaling.scale(12) + (globalProperties.fontAdjustement || 0));
+        var size = Math.max(1, EoleScaling.scale(13) + (globalProperties.fontAdjustement || 0));
         if (size === this.fontSize) return;
         try {
-            this.tooltip.SetFont('Segoe UI', size, 0);
+            this.font = typeof load_theme_font === 'function' && load_theme_font() ? 'Figtree SemiBold' : 'Segoe UI Semibold';
+            this.tooltip.SetFont(this.font, size, 0);
+            this.measure = null;
             this.fontSize = size;
         } catch (e) { this.warnFont(e); }
     };
+    // Half the width of the label, so that it can be centred on the pointer.
+    this.half = function (text) {
+        try {
+            if (!this.measure) this.measure = { image: gdi.CreateImage(1, 1), font: gdi.Font(this.font || 'Segoe UI', this.fontSize || 12, 0) };
+            var g = this.measure.image.GetGraphics(), w = 0, font = this.measure.font;
+            String(text).split('\n').forEach(function (line) { w = Math.max(w, g.CalcTextWidth(line, font)); });
+            this.measure.image.ReleaseGraphics(g);
+            return Math.round(w / 2) + 8;
+        } catch (e) { return 0; }
+    };
     eoleTooltips.push(this);
     this.configureFont();
+	this.tooltip.Text = ""; // otherwise the default text of the component could show up
 	this.tooltip.TrackActivate = true;
 	this.showTimer = false;
+	this.hideTimer = 0;
 	this.activated = false;
 	this.toolTipText = false;
 	this.varName = varName;
@@ -903,6 +1067,8 @@ oTooltip = function (varName) {
 		if((!this.showTimer && !this.activated) || new_text!=this.tooltip.Text){
 			this.offset_x = x - g_cursor.x;
 			this.offset_y = y - g_cursor.y;
+			if(typeof centeredBar !== "undefined" || typeof slim_btns !== "undefined") this.offset_x = -this.half(new_text);
+			if(typeof centeredBar !== "undefined" && layout_state.isEqual(0)) this.offset_y = -EoleScaling.scale(/^[\u2063\u2064]/.test(new_text) ? 64 : 48); // above the pointer, the player bar is at the lower edge of the screen
 			followMouse = typeof followMouse !== 'undefined' ? followMouse : false;
 			maxWith = typeof maxWith !== 'undefined' ? maxWith : 0;
 			this.showTimer && clearTimeout(this.showTimer);
@@ -918,6 +1084,10 @@ oTooltip = function (varName) {
 		maxWith = typeof maxWith !== 'undefined' ? maxWith : 0;
 		this.activeZone = activeZone;
 		this.followMouse = typeof followMouse !== 'undefined' ? followMouse : false;
+		x = Math.max(4, x); // Windows takes a negative place for one at the far right
+		// a menu or dialog can swallow the message that the mouse has left
+		clearTimeout(this.hideTimer);
+		this.hideTimer = setTimeout(function (tip) { if(tip.activated) { var zone = tip.activeZone; tip.Deactivate(); tip.activeZone = zone; } }, 4000, this);
 		if(x != this.x || y != this.y){
 			this.tooltip.TrackActivate = true;
 			this.tooltip.TrackPosition(x, y);
@@ -925,6 +1095,8 @@ oTooltip = function (varName) {
 		if(this.tooltip.Text != new_text || !this.activated){
 			this.offset_x = x - g_cursor.x;
 			this.offset_y = y - g_cursor.y;
+			if(typeof centeredBar !== "undefined" || typeof slim_btns !== "undefined") this.offset_x = -this.half(new_text);
+			if(typeof centeredBar !== "undefined" && layout_state.isEqual(0)) this.offset_y = -EoleScaling.scale(/^[\u2063\u2064]/.test(new_text) ? 64 : 48); // above the pointer, the player bar is at the lower edge of the screen
 			if(maxWith>0) this.tooltip.SetMaxWidth(maxWith);
 			this.tooltip.Text = new_text;
 			this.tooltip.Activate();
@@ -941,6 +1113,7 @@ oTooltip = function (varName) {
 		this.activeZone = '';
 		this.followMouse = false;
 		if(this.activated){
+			this.tooltip.TrackActivate = false;
 			this.tooltip.Deactivate();
 			this.activated = false;
 			clearTimeout(this.showTimer);
@@ -962,7 +1135,7 @@ oTooltip = function (varName) {
 			break;
 			case 'move':
 				if(this.followMouse && (x != this.x || y != this.y)){
-					this.tooltip.TrackPosition(x+this.offset_x, y+this.offset_y);
+					this.tooltip.TrackPosition(Math.max(4, x+this.offset_x), y+this.offset_y);
 					this.x = x;
 					this.y = y;
 				}
@@ -1471,6 +1644,53 @@ function RGB(r, g, b) {
 function RGBA(r, g, b, a) {
     return ((a << 24) | (r << 16) | (g << 8) | (b));
 };
+// Letters next to a scroll bar, for jumping through long lists that are in alphabetical order.
+var EoleLetters = {
+	all: "#ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+	of: function(text) { var c = String(text).removeAccents().toUpperCase().replace(/^[^A-Z0-9]+/, "").charAt(0); return c >= "A" && c <= "Z" ? c : "#"; },
+	index: function(names) { // where every letter starts, and whether the list is sorted by these names at all
+		var out = {first: {}, sorted: false, down: false, letters: []}, up = 0, down = 0, n = names.length;
+		for(var i = 0; i < n; i++) out.letters.push(this.all.indexOf(this.of(names[i])));
+		for(i = 1; i < n; i++) { if(out.letters[i] < out.letters[i - 1]) up++; else if(out.letters[i] > out.letters[i - 1]) down++; }
+		out.sorted = n > 1 && Math.min(up, down) <= Math.max(1, n * 0.03);
+		out.down = down < up;
+		for(i = 0; i < n; i++) { var l = this.all.charAt(out.letters[i]); if(!(l in out.first) && (i == n - 1 || out.letters[i + 1] == out.letters[i] || n < 60)) out.first[l] = i; }
+		for(i = 0; i < n; i++) { l = this.all.charAt(out.letters[i]); if(!(l in out.first)) out.first[l] = i; }
+		return out;
+	},
+	find: function(index, letter) { // the letter itself, or the closest one that has something
+		var at = this.all.indexOf(letter);
+		for(var d = 0; d < this.all.length; d++) { var a = this.all.charAt(at + d), b = this.all.charAt(at - d); if(a && a in index.first) return a; if(b && b in index.first) return b; }
+		return "";
+	},
+	at: function(y, box) { return this.all.charAt(Math.max(0, Math.min(this.all.length - 1, Math.floor((y - box.y) / box.h * this.all.length)))); },
+	strip: function(gr, box, index, now, look) {
+		gr.SetSmoothingMode(2);
+		gr.FillRoundRect(box.x, box.y - look.pad, box.w, box.h + 2 * look.pad, box.w / 2 - 1, box.w / 2 - 1, look.back);
+		gr.SetSmoothingMode(0);
+		var h = box.h / this.all.length, every = h < look.size * 1.15 ? 2 : 1;
+		for(var i = 0; i < this.all.length; i++) {
+			var l = this.all.charAt(i), y = Math.round(box.y + i * h);
+			if(i % every && l != now) { gr.FillSolidRect(box.x + Math.floor(box.w / 2), Math.round(y + h / 2), 2, 2, look.soft); continue; }
+			gr.GdiDrawText(l, look.font, l == now ? look.accent : l in index.first ? look.ink : look.soft, box.x, Math.round(y + h / 2 - look.size), box.w, 2 * look.size, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+		}
+	},
+	bubble: function(gr, right, middle, letter, caption, look) {
+		var s = look.bubble, x = right - s, y = Math.round(middle - s / 2);
+		gr.SetSmoothingMode(2);
+		gr.FillRoundRect(x, y, s, s, s * 0.24, s * 0.24, look.accent);
+		gr.SetSmoothingMode(0);
+		gr.GdiDrawText(letter, look.big, look.on, x, y - Math.round(s * 0.08), s, s, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+		gr.GdiDrawText(caption, look.font, look.on, x, y + Math.round(s * 0.7), s, Math.round(s * 0.24), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	}
+};
+// The thumb of every scroll bar: a pill with a gap to the edge of the panel.
+function scrollbarPill(g, right, y, width, height, colour) {
+	var w = EoleScaling.scale(width), h = Math.max(w + 2, height);
+	g.SetSmoothingMode(2);
+	g.FillRoundRect(right - w - EoleScaling.scale(5), y, w, h - 1, w / 2 - 0.5, w / 2 - 0.5, colour);
+	g.SetSmoothingMode(0);
+}
 function scrollbarThumbSize(width) {
     return Math.max(1, EoleScaling.scale(width || 2));
 }
@@ -2423,7 +2643,8 @@ button = function (normal, hover, down, name, tooltip_text) {
         this.x = x;
         this.y = y;
 		if(this.state==ButtonStates.hide) return false;
-        this.img[this.state] && gr.DrawImage(this.img[this.state], this.x, this.y, this.w, this.h, 0, 0, this.w, this.h, 0, alpha);
+        if(this.popStart && this.img[this.state]) EolePop.draw(gr, this, this.img[this.state], this.x, this.y, this.w, this.h, alpha);
+        else this.img[this.state] && gr.DrawImage(this.img[this.state], this.x, this.y, this.w, this.h, 0, 0, this.w, this.h, 0, alpha);
     };
     this.repaint = function () {
         window.RepaintRect(this.x, this.y, this.w, this.h);
@@ -2683,6 +2904,16 @@ String.prototype.removeAccents = function() {
 
 var g_instancetype = window.InstanceType;
 var g_font = {};
+// Bundled fonts are private to foobar2000; without the files the theme keeps using Segoe UI.
+var g_theme_font_loaded = null, g_fstyle_italic = 2;
+function load_theme_font() {
+	if(g_theme_font_loaded === null) {
+		g_theme_font_loaded = ["Regular", "Italic", "Light", "SemiBold", "Bold"].every(function(style) {
+			try { return !!utils.LoadFont(skin_global_path + "\\fonts\\Figtree-" + style + ".ttf"); } catch(e) { return false; }
+		});
+	}
+	return g_theme_font_loaded;
+}
 function get_font() {
     var font_error = false;
     var default_font = null;
@@ -2704,6 +2935,13 @@ function get_font() {
         g_fsize = default_font.Size;
         g_fstyle = 0;
         g_fstyle_light = 2;
+        g_fstyle_italic = 2;
+        if(load_theme_font()) { // upright text throughout, no italics
+            g_fname = g_fname_italic = "Figtree";
+            g_fname_light = g_fname_light_italic = "Figtree Light";
+            g_fname_semibold = "Figtree SemiBold";
+            g_fstyle_light = g_fstyle_italic = 0;
+        }
     } catch(e) {
         console.log("SMP Panel Error: Unable to use the default font. Using Arial font instead. "+e);
         g_fname = "arial";
@@ -2749,20 +2987,20 @@ function get_font() {
 	g_font.boldplus7 = gdi.Font(g_fname_semibold, g_fsize+7, g_fstyle);
 	g_font.boldplus8 = gdi.Font(g_fname_semibold, g_fsize+8, g_fstyle);
 
-	g_font.italic = gdi.Font(g_fname_italic, g_fsize, 2);
-	g_font.italicmin1 = gdi.Font(g_fname_italic, g_fsize-1, 2);
-	g_font.italicmin2 = gdi.Font(g_fname_italic, g_fsize-2, 2);
-	g_font.italicmin3 = gdi.Font(g_fname_italic, g_fsize-3, 2);
-	g_font.italicmin4 = gdi.Font(g_fname_italic, g_fsize-4, 2);
-	g_font.italicmin5 = gdi.Font(g_fname_italic, g_fsize-5, 2);
-	g_font.italicplus1 = gdi.Font(g_fname_italic, g_fsize+1, 2);
-	g_font.italicplus2 = gdi.Font(g_fname_italic, g_fsize+2, 2);
-	g_font.italicplus3 = gdi.Font(g_fname_italic, g_fsize+3, 2);
-	g_font.italicplus4 = gdi.Font(g_fname_italic, g_fsize+4, 2);
-	g_font.italicplus5 = gdi.Font(g_fname, g_fsize+5, 2);
-	g_font.italicplus6 = gdi.Font(g_fname_italic, g_fsize+6, 2);
-	g_font.italicplus7 = gdi.Font(g_fname_italic, g_fsize+7, 2);
-	g_font.italicplus8 = gdi.Font(g_fname_italic, g_fsize+8, 2);
+	g_font.italic = gdi.Font(g_fname_italic, g_fsize, g_fstyle_italic);
+	g_font.italicmin1 = gdi.Font(g_fname_italic, g_fsize-1, g_fstyle_italic);
+	g_font.italicmin2 = gdi.Font(g_fname_italic, g_fsize-2, g_fstyle_italic);
+	g_font.italicmin3 = gdi.Font(g_fname_italic, g_fsize-3, g_fstyle_italic);
+	g_font.italicmin4 = gdi.Font(g_fname_italic, g_fsize-4, g_fstyle_italic);
+	g_font.italicmin5 = gdi.Font(g_fname_italic, g_fsize-5, g_fstyle_italic);
+	g_font.italicplus1 = gdi.Font(g_fname_italic, g_fsize+1, g_fstyle_italic);
+	g_font.italicplus2 = gdi.Font(g_fname_italic, g_fsize+2, g_fstyle_italic);
+	g_font.italicplus3 = gdi.Font(g_fname_italic, g_fsize+3, g_fstyle_italic);
+	g_font.italicplus4 = gdi.Font(g_fname_italic, g_fsize+4, g_fstyle_italic);
+	g_font.italicplus5 = gdi.Font(g_fname, g_fsize+5, g_fstyle_italic);
+	g_font.italicplus6 = gdi.Font(g_fname_italic, g_fsize+6, g_fstyle_italic);
+	g_font.italicplus7 = gdi.Font(g_fname_italic, g_fsize+7, g_fstyle_italic);
+	g_font.italicplus8 = gdi.Font(g_fname_italic, g_fsize+8, g_fstyle_italic);
 
 	g_font.nowplaying_title = gdi.Font(g_fname_light_italic, g_fsize+14, 0);
 	g_font.nowplaying_subtitle = gdi.Font(g_fname_light_italic, g_fsize+14, 0);
@@ -3342,7 +3580,38 @@ function get_wallpaperArtwork(metadb, cachekey) {
 	var artwork = utils.GetAlbumArtV2(metadb, AlbumArtId.front);
 	return isImage(artwork) ? artwork : null;
 };
+// Building a wallpaper (scale + blur) is far too slow for every step of a window resize.
+// While only the size changes the current one is stretched; the sharp one is built once the size settles.
+var EoleWallpaper = {
+	delay: 150, timer: false, building: false, key: "", w: 0, h: 0, pendingW: 0, pendingH: 0,
+	reuse: function(key, rebuild) {
+		var current = typeof g_wallpaperImg !== "undefined" ? g_wallpaperImg : null;
+		if(!this.building && isImage(current) && key === this.key && (ww !== this.w || wh !== this.h)) {
+			if(!this.timer || ww !== this.pendingW || wh !== this.pendingH) {
+				if(this.timer) clearTimeout(this.timer);
+				this.pendingW = ww; this.pendingH = wh;
+				this.timer = setTimeout(function() {
+					EoleWallpaper.timer = false;
+					EoleWallpaper.building = true;
+					try { g_wallpaperImg = rebuild(); } finally { EoleWallpaper.building = false; }
+					window.Repaint();
+				}, this.delay);
+			}
+			return current;
+		}
+		if(this.timer) { clearTimeout(this.timer); this.timer = false; }
+		this.key = key; this.w = ww; this.h = wh;
+		return null;
+	},
+	trackKey: function(metadb) {
+		return [metadb ? metadb.RawPath + "|" + metadb.SubSong : "", properties.wallpapermode, properties.wallpaperdisplay, properties.wallpaperblurred, properties.wallpaperblurvalue].join("|");
+	}
+};
 function setWallpaperImgV2(image, metadb, progressbar_art, width, height, blur_value, rawBitmap, quality) {
+	if(!progressbar_art && !isImage(image) && typeof width === "undefined" && typeof height === "undefined") {
+		var reused = EoleWallpaper.reuse("v2|" + EoleWallpaper.trackKey(metadb), function() { return setWallpaperImgV2(image, metadb, progressbar_art, width, height, blur_value, rawBitmap, quality); });
+		if(reused) return reused;
+	}
 	progressbar_art = typeof progressbar_art !== 'undefined' ? progressbar_art : false;
 	rawBitmap = typeof rawBitmap !== 'undefined' ? rawBitmap : false;
 	quality = typeof quality !== 'undefined' ? quality : 1;
@@ -3371,6 +3640,10 @@ function setWallpaperImgV2(image, metadb, progressbar_art, width, height, blur_v
     return img;
 };
 function setWallpaperImg(defaultpath, metadb, progressbar_art, width, height, blur_value, rawBitmap, quality) {
+	if(!progressbar_art && typeof width === "undefined" && typeof height === "undefined") {
+		var reused = EoleWallpaper.reuse(defaultpath + "|" + EoleWallpaper.trackKey(metadb), function() { return setWallpaperImg(defaultpath, metadb, progressbar_art, width, height, blur_value, rawBitmap, quality); });
+		if(reused) return reused;
+	}
 	progressbar_art = typeof progressbar_art !== 'undefined' ? progressbar_art : false;
 	rawBitmap = typeof rawBitmap !== 'undefined' ? rawBitmap : false;
 	quality = typeof quality !== 'undefined' ? quality : 1;

@@ -43,11 +43,13 @@ var properties = {
     bio_dark_theme: window.GetProperty("BIO dark theme", false),
     bio_stick_to_dark_theme: window.GetProperty("BIO stick to dark theme", false),
     lyrics_dark_theme: window.GetProperty("LYRICS dark theme", false),
+    lyrics_cover_style: window.GetProperty("LYRICS cover style", true),
     visualization_dark_theme: window.GetProperty("VISUALIZATION dark theme", false),
 	playandrandom: window.GetProperty("GLOBAL play and random",false),
     cursor_style: window.GetProperty("_DISPLAY slider cursor style", 0),	//0 circle, 1 full disk, 2 full disk on hover
 	panelFontAdjustement: -1,
 	volumeA1waysVisible: window.GetProperty("_DISPLAY always show volume bar", false),
+	centeredBar: window.GetProperty("_DISPLAY centered player bar", true),
 	twoLinesDetails: window.GetProperty("_DISPLAY details on two lines", false),	
 	repeatRandom: true,
 }
@@ -95,6 +97,8 @@ oImageCache = function () {
     };
 };
 
+// The bar is one solid color: no album art behind it, whatever the wallpaper settings of the other panels say.
+Object.defineProperty(properties, "showwallpaper", {get: function() { return false; }, set: function() {}});
 if(layout_state.isEqual(0)) properties.showTrackInfo = showtrackinfo_big.isActive();
 else properties.showTrackInfo = showtrackinfo_small.isActive();
 
@@ -205,6 +209,242 @@ var current_played_track = null;
 var showTitleTooltip = false
 // Only logical geometry is scaled; mouse coordinates and CUI fonts stay physical.
 function controlsPx(value) { return EoleScaling.scale(value); }
+// Spotify-like arrangement: track on the left, playback in the middle, tools and volume on the right.
+function isCenteredBar() { return properties.centeredBar && layout_state.isEqual(0) && !mini_controlbar.isActive(); }
+function setCenteredBar(enabled) {
+	properties.centeredBar = enabled;
+	window.SetProperty("_DISPLAY centered player bar", enabled);
+	if(enabled && mini_controlbar.isActive()) mini_controlbar.setValue(0);
+	adapt_display_to_layout();
+	get_text();
+	on_size(window.Width, window.Height);
+	window.Repaint();
+}
+var centeredBar = { active: false, infoX: 0, infoW: 0, previousPanel: 0 };
+var savedVolumeVisible = properties.volumeA1waysVisible;
+function layoutCenteredBar(w) {
+	var px = controlsPx, coverWidth = coverpanel_state_big.isActive() ? wh : 0;
+	var center = Math.round((w - coverWidth) / 2); // middle of the window, not of this panel
+	var half = Math.round(Math.min(px(300), Math.max(px(90), w * 0.2)));
+	center = Math.max(center, half + px(60));
+	var place = function(button, middle, size, y) { button.x = Math.round(middle - size / 2); button.y = y; button.w = button.h = size; };
+	place(buttons.Pause, center, px(36), px(7));
+	place(buttons.Prev, center - px(44), px(32), px(9));
+	place(buttons.Next, center + px(44), px(32), px(9));
+	place(buttons_right.Shuffle, center - px(86), px(32), px(9));
+	place(buttons_right.Repeat, center + px(86), px(32), px(9));
+	place(buttons.Stop, center + px(128), px(32), px(9));
+
+	progress_margin_top = px(56);
+	progress_margin_left = center - half;
+	progress_margin_right = w - center - half;
+
+	volume_vars.width = px(96);
+	volume_vars.margin_right = px(24);
+	volume_vars.margin_left = w - volume_vars.margin_right - volume_vars.width;
+	volume_vars.margin_top = Math.round(wh / 2);
+	VolumeSliderActive = true;
+	var x = volume_vars.margin_left - px(38), y = Math.round((wh - px(32)) / 2), limit = center + Math.max(half + px(52), px(150));
+	var roomy = w + coverWidth >= px(800); // the queue and the lyrics matter more than the volume slider
+	if(!roomy) { volume_vars.margin_left = w + px(400); x = w - px(44); }
+	[["Volume", roomy], ["Queue", true], ["Lyrics", true], ["Karaoke", false], ["Tune", true], ["Compact", true], ["Rating", properties.displayRating], ["playRandom", properties.displayPlayRandom], ["Equalizer", properties.displayEqualizer],
+	 ["Device", properties.displayDevice], ["Scheduler", properties.displayScheduler], ["Open", properties.displayOpen], ["More", properties.displayMore]].forEach(function(item) {
+		var button = buttons_right[item[0]];
+		var fits = item[1] && x >= limit;
+		button.y = y;
+		button.x = fits ? x : w + px(200); // out of sight when there is no room
+		if(fits) x -= px(36);
+	});
+	centeredBar.phone = w + coverWidth < px(560);
+	if(centeredBar.phone) { // a narrow window or the compact player: the buttons on the right, a thin line below
+		var row = [buttons.Prev, buttons.Pause, buttons.Next], left = w - px(28), mid = px(30);
+		if(w > px(330)) { row.unshift(buttons_right.Shuffle); row.push(buttons_right.Repeat); }
+		["Shuffle", "Repeat", "Volume", "Queue", "Lyrics", "Karaoke", "Tune", "Compact", "Rating", "playRandom", "Equalizer", "Device", "Scheduler", "Open", "More"].forEach(function(name) { if(buttons_right[name]) buttons_right[name].x = w + px(200); });
+		row.reverse().forEach(function(button, n) {
+			var size = button === buttons.Pause ? px(36) : px(32);
+			if(n) left -= button === buttons.Pause || row[n - 1] === buttons.Pause ? px(39) : px(34);
+			place(button, left, size, mid - size / 2);
+		});
+		volume_vars.margin_left = w + px(400);
+		progress_margin_top = wh - px(9);
+		progress_margin_left = progress_margin_right = px(12);
+		centeredBar.infoX = px(12);
+		centeredBar.infoW = Math.max(0, left - px(28) - px(12));
+		return;
+	}
+	centeredBar.infoX = px(14);
+	centeredBar.heart = null;
+	centeredBar.infoW = Math.max(0, Math.min(center - px(110), progress_margin_left - px(56)) - px(14));
+}
+function drawCenteredBar(gr) {
+	var px = controlsPx, y = progress_margin_top;
+	var slider = function(x, width, pos, top, on, hover) {
+		var h = px(4), fill = Math.max(0, Math.min(width, Math.round(pos))), r = Math.floor(h / 2);
+		if(width <= h) return;
+		gr.SetSmoothingMode(2);
+		gr.FillRoundRect(x, top - r, width, h, r, r, colors.slidersOff);
+		if(fill > h) gr.FillRoundRect(x, top - r, fill, h, r, r, hover ? accent_colour : on);
+		if(hover) { var d = px(12); gr.FillEllipse(x + fill - d / 2, top - d / 2, d, d, on); }
+		gr.SetSmoothingMode(0);
+	};
+	slider(progress_margin_left, ww_progress, fb.IsPlaying && g_length_progress > 0 ? g_pos_progress : 0, y, progressOncolor, progress_vars.hover_slider || progress_vars.drag);
+	slider(volume_vars.margin_left, volume_vars.width, volume_vars.volumesize, volume_vars.margin_top, volumeOncolor, volume_vars.hover_slider || volume_vars.drag);
+	var flags = DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, font = controlsFont("normal"), sub = colors.normal_txt_secondary, live = TimeTotalSeconds == "ON AIR";
+	if(fb.IsPlaying && !centeredBar.phone) {
+		gr.GdiDrawText(properties.remaining_time && !live ? TimeRemaining : TimeElapsed, font, sub, progress_margin_left - px(60), y - px(10), px(52), px(20), DT_RIGHT | flags);
+		gr.GdiDrawText(live ? "LIVE" : TimeTotal, font, sub, progress_margin_left + ww_progress + px(8), y - px(10), px(52), px(20), DT_LEFT | flags);
+	}
+	if(properties.showTrackInfo && centeredBar.infoW > px(40)) {
+		var bold = gdi.Font(font_adjusted.Name, font_adjusted.Size, 1), artist = g_text_artist.replace(/^ -  /, "");
+		var titleH = gr.CalcTextHeight("Mg", bold), artistH = gr.CalcTextHeight("Mg", font), top = Math.round((wh - (centeredBar.phone ? px(12) : 0) - titleH - artistH - px(3)) / 2);
+		var heart = fb.IsPlaying && !!current_played_track, infoW = centeredBar.infoW - (heart ? px(36) : 0), wide = Math.max(gr.CalcTextWidth(scheduler_string + g_text_title, bold), gr.CalcTextWidth(artist, font));
+		gr.GdiDrawText(scheduler_string + g_text_title, bold, colors.normal_txt, centeredBar.infoX, top, infoW, titleH, DT_LEFT | flags);
+		gr.GdiDrawText(artist, font, sub, centeredBar.infoX, top + titleH + px(3), infoW, artistH, DT_LEFT | flags);
+		showTitleTooltip = wide > infoW;
+		centeredBar.heart = heart ? {x: Math.round(centeredBar.infoX + Math.min(wide, infoW) + px(8)), y: Math.round(top + (titleH + artistH + px(3)) / 2 - px(15)), s: px(30)} : null;
+		if(heart) drawBarHeart(gr, centeredBar.heart, Number(g_rating) == 5);
+	}
+	drawAllButtons(gr);
+}
+// Favourite songs have five stars; the heart next to the title shows and changes that.
+function drawBarHeart(gr, h, on) {
+	var cx = h.x + h.s / 2, cy = h.y + h.s / 2, u = controlsPx(100) / 100, p = [], ink = on ? accent_colour : overBarHeart(g_cursor.x, g_cursor.y) ? colors.normal_txt : colors.normal_txt_secondary;
+	for(var i = 0; i < 40; i++) { var a = i * Math.PI / 20, k = Math.sin(a); p.push(cx + 8 * k * k * k * u, cy - (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * u * 0.5 - 0.6 * u); }
+	gr.SetSmoothingMode(2);
+	if(on) gr.FillPolygon(ink, 0, p); else for(i = 0; i < 40; i++) { var q = (i + 1) % 40; gr.DrawLine(p[2 * i], p[2 * i + 1], p[2 * q], p[2 * q + 1], 1.6 * u, ink); }
+	gr.SetSmoothingMode(0);
+}
+function overBarHeart(x, y) { var h = centeredBar.active && properties.showTrackInfo && centeredBar.heart; return !!h && fb.IsPlaying && x >= h.x && x < h.x + h.s && y >= h.y && y < h.y + h.s; }
+function toggleBarHeart() {
+	var old = Number(g_rating), next = old == 5 ? 0 : 5;
+	rateSong(next, old, current_played_track);
+	setRatingBtn(current_played_track, next);
+	window.Repaint();
+}
+function overCenteredInfo(x, y) { return properties.showTrackInfo && x >= centeredBar.infoX && x < centeredBar.infoX + centeredBar.infoW && y > controlsPx(14) && y < wh - controlsPx(14); }
+// Round play button with a dark symbol.
+function drawRoundPlay(gr, x, y, size, scale, hover) {
+	var d = size * (hover ? scale * 1.05 : scale), left = x + (size - d) / 2, top = y + (size - d) / 2, k = d / 36;
+	var symbol = properties.darklayout ? GetGrey(0) : GetGrey(255);
+	gr.SetSmoothingMode(2);
+	gr.FillEllipse(left, top, d - 1, d - 1, colors.slidersOn);
+	if(fb.IsPlaying && !fb.IsPaused) {
+		gr.FillSolidRect(left + 12 * k, top + 10.5 * k, 4 * k, 15 * k, symbol);
+		gr.FillSolidRect(left + 20 * k, top + 10.5 * k, 4 * k, 15 * k, symbol);
+	} else gr.FillPolygon(symbol, 1, [left + 13.5 * k, top + 10 * k, left + 26 * k, top + 18 * k, left + 13.5 * k, top + 26 * k]);
+	gr.SetSmoothingMode(0);
+}
+// Icons the theme has no artwork for, drawn on a 32 unit square.
+function makeControlIcon(draw, colour) {
+	var size = controlsPx(32), k = size / 32, img = gdi.CreateImage(size, size), gb = img.GetGraphics();
+	gb.SetSmoothingMode(2);
+	draw(function(x1, y1, x2, y2, w) { gb.DrawLine(x1 * k, y1 * k, x2 * k, y2 * k, (w || 1.6) * k, colour); },
+		function(x, y, w, h) { gb.DrawEllipse(x * k, y * k, w * k, h * k, 1.6 * k, colour); },
+		function(points) { gb.FillPolygon(colour, 0, points.map(function(p) { return p * k; })); });
+	gb.SetSmoothingMode(0);
+	img.ReleaseGraphics(gb);
+	return img;
+}
+var barIcons = {};
+function barIcon(name, colour) {
+	var key = name + "|" + colour + "|" + controlsPx(32);
+	return barIcons[key] || (barIcons[key] = makeControlIcon(controlIconShapes[name], colour));
+}
+function repeatShape(line) {
+	var path = [15, 21.5, 21, 21.5, 23.2, 20.8, 24.6, 19.4, 25, 17.5, 25, 13.5, 24.6, 11.6, 23.2, 10.2, 21, 9.5, 11, 9.5, 8.8, 10.2, 7.4, 11.6, 7, 13.5, 7, 17.5, 7.4, 19.4, 8.8, 20.8, 11, 21.5];
+	for(var i = 0; i < path.length - 2; i += 2) line(path[i], path[i + 1], path[i + 2], path[i + 3], 1.9);
+	line(15, 21.5, 18, 18.5, 1.9); line(15, 21.5, 18, 24.5, 1.9);
+}
+var controlIconShapes = {
+	Shuffle: function(line) {
+		[[7, 10.5, 10.5, 10.5], [10.5, 10.5, 20, 21.5], [20, 21.5, 25, 21.5], [7, 21.5, 10.5, 21.5], [10.5, 21.5, 13.4, 18.1], [17, 14, 20, 10.5], [20, 10.5, 25, 10.5],
+		 [22.5, 7.8, 25.2, 10.5], [25.2, 10.5, 22.5, 13.2], [22.5, 18.8, 25.2, 21.5], [25.2, 21.5, 22.5, 24.2]].forEach(function(l) { line(l[0], l[1], l[2], l[3], 1.9); });
+	},
+	Repeat: function(line) { repeatShape(line); },
+	RepeatOne: function(line) { repeatShape(line); line(16.4, 12.6, 16.4, 18.2, 1.8); line(14.6, 13.8, 16.4, 12.6, 1.6); },
+	Prev: function(line, ring, fill) { fill([23, 8.5, 23, 23.5, 11.5, 16]); fill([8.5, 8.5, 11, 8.5, 11, 23.5, 8.5, 23.5]); },
+	Next: function(line, ring, fill) { fill([9, 8.5, 9, 23.5, 20.5, 16]); fill([21, 8.5, 23.5, 8.5, 23.5, 23.5, 21, 23.5]); },
+	Queue: function(line, ring) { line(9, 11, 23, 11); line(9, 16, 23, 16); line(9, 21, 17, 21); line(20, 21, 25, 21); line(22.5, 18.5, 22.5, 23.5); },
+	Lyrics: function(line, ring) { line(9, 9, 23, 9); line(23, 9, 23, 20); line(23, 20, 16, 20); line(16, 20, 12, 24); line(12, 24, 12, 20); line(12, 20, 9, 20); line(9, 20, 9, 9); line(12.5, 13, 19.5, 13); line(12.5, 16.5, 17, 16.5); },
+	Tune: function(line, ring, fill) { line(10, 8, 10, 24); line(16, 8, 16, 24); line(22, 8, 22, 24); fill([7.5, 17.5, 12.5, 17.5, 12.5, 20.5, 7.5, 20.5]); fill([13.5, 11, 18.5, 11, 18.5, 14, 13.5, 14]); fill([19.5, 15.5, 24.5, 15.5, 24.5, 18.5, 19.5, 18.5]); },
+	Compact: function(line, ring, fill) { line(8, 9.5, 24, 9.5); line(24, 9.5, 24, 14); line(8, 9.5, 8, 22.5); line(8, 22.5, 14, 22.5); fill([16.5, 16.5, 25, 16.5, 25, 23.3, 16.5, 23.3]); },
+	Karaoke: function(line, ring) { ring(16, 7.5, 8, 8); line(16.6, 13.6, 8.5, 22); line(18.6, 15.4, 10.5, 24); line(8.5, 22, 10.5, 24); }
+};
+function showQueueMenu(x, y) {
+	var menu = window.CreatePopupMenu(), queued = plman.GetPlaybackQueueContents(), tf = fb.TitleFormat("%title%[  \u2013  %artist%]");
+	if(!queued.length) menu.AppendMenuItem(MF_GRAYED, 1, "Queue is empty. Right-click music and choose Add to queue.");
+	else {
+		menu.AppendMenuItem(MF_GRAYED, 1, "Next in queue (click one to remove it)");
+		queued.slice(0, 30).forEach(function(item, i) { menu.AppendMenuItem(MF_STRING, 10 + i, (i + 1) + ".  " + tf.EvalWithMetadb(item.Handle).replace(/&/g, "&&")); });
+		if(queued.length > 30) menu.AppendMenuItem(MF_GRAYED, 2, "and " + (queued.length - 30) + " more");
+		menu.AppendMenuSeparator();
+		menu.AppendMenuItem(MF_STRING, 3, "Clear queue");
+	}
+	var picked = menu.TrackPopupMenu(x, y, 0x0008 | 0x0020);
+	if(picked == 3) plman.FlushPlaybackQueue();
+	else if(picked >= 10) plman.RemoveItemFromPlaybackQueue(picked - 10);
+}
+var rightPanelView = ""; // told by the layout container
+var equalizerOn = false;
+setTimeout(function() { window.NotifyOthers("eole_right_state_request", 0); }, 300);
+var queueCount = plman.GetPlaybackQueueContents().length;
+function on_playback_queue_changed() {
+	queueCount = plman.GetPlaybackQueueContents().length;
+	window.Repaint();
+}
+var pageOnTop = false; // a playlist, album, artist or search page covers the main view
+// The layout container knows which songs were really played.
+function stepSong(way) { window.NotifyOthers("eole_step", way); }
+function toggleLyricsPanel(show) {
+	var open = main_panel_state.isEqual(4);
+	if(open && pageOnTop) { window.NotifyOthers("eole_page_close", 0); return; }
+	if(typeof show !== "undefined" && show === open) return;
+	if(layout_state.isEqual(0)) { window.NotifyOthers("eole_lyrics", open ? 0 : 1); return; } // the layout container shows the lyrics and remembers what was open
+	if(!open) centeredBar.previousPanel = main_panel_state.value;
+	main_panel_state.setValue(open ? centeredBar.previousPanel : 4);
+	get_colors();
+	on_size(window.Width, window.Height);
+	window.Repaint();
+}
+// Shuffle and repeat are separate switches here; the player itself only knows one order at a time.
+// repeat: 0 off, 1 all, 2 one song. With shuffle and repeat off, playback ends after every song was played once.
+var playMode = {shuffle: window.GetProperty("PLAY shuffle", plman.PlaybackOrder >= 3), repeat: window.GetProperty("PLAY repeat", Math.min(plman.PlaybackOrder, 3) % 3)};
+function tellPlayMode() {
+	window.SetProperty("PLAY shuffle", playMode.shuffle);
+	window.SetProperty("PLAY repeat", playMode.repeat);
+	window.NotifyOthers("eole_play_mode", playMode.repeat);
+	window.NotifyOthers("eole_shuffle", playMode.shuffle);
+	window.Repaint();
+}
+function readPlayOrder(order) { // also when it was changed elsewhere
+	if(order >= 3) { playMode.shuffle = true; if(playMode.repeat == 2) playMode.repeat = 0; }
+	else if(order == 2) playMode.repeat = 2;
+	else { playMode.shuffle = false; playMode.repeat = order; }
+	tellPlayMode();
+}
+function applyPlayMode() {
+	var now = plman.PlaybackOrder, order = playMode.repeat == 2 ? 2 : playMode.shuffle ? now >= 3 ? now : 4 : playMode.repeat;
+	if(order != now) plman.PlaybackOrder = order;
+	tellPlayMode();
+}
+function on_playback_order_changed(order) { readPlayOrder(order); }
+readPlayOrder(plman.PlaybackOrder);
+// Karaoke is done by the foo_eole component, which adds these two commands to the Playback menu.
+var karaoke = { on: false };
+function toggleKaraoke() {
+	var done = false;
+	try { done = fb.RunMainMenuCommand(karaoke.on ? "Playback/Karaoke off" : "Playback/Karaoke on"); } catch(e) {}
+	if(!done) {
+		fb.ShowPopupMessage("Karaoke needs the foo_eole component that comes with this theme.\n\nCopy the folder user-components-x64\\foo_eole into your foobar2000 profile folder, then restart foobar2000.", "Karaoke");
+		return;
+	}
+	karaoke.on = !karaoke.on;
+	window.SetProperty("KARAOKE on", karaoke.on);
+	window.NotifyOthers("eole_karaoke_state", karaoke.on);
+	window.Repaint();
+}
+// Vocals are back after every start, also when only this panel was reloaded.
+if(window.GetProperty("KARAOKE on", false)) setTimeout(function() { window.SetProperty("KARAOKE on", false); try { fb.RunMainMenuCommand("Playback/Karaoke off"); } catch(e) {} }, 1500);
 function resetControlsMetrics() {
     global_top_m = button_top_m = controlsPx(15);
     buttons_right_top_m = controlsPx(19);
@@ -312,7 +552,7 @@ function refreshControlsScale() {
     window.Repaint();
 }
 function controlsHasSecondLine() {
-    return !mini_controlbar.isActive() && properties.showTrackInfo && g_text_second_line.length > 0;
+    return !centeredBar.active && !mini_controlbar.isActive() && properties.showTrackInfo && g_text_second_line.length > 0;
 }
 function controlsProgressTop() {
     return progress_margin_top + (controlsHasSecondLine() ? controlsPx(10) - controlsPx(4) : 0);
@@ -492,6 +732,7 @@ function get_colors(){
         colors.normal_txt_secondary = GetGrey(52);		
 	}
 
+	if(accent_colour !== EoleColours.get("accent")) { accent_colour = EoleColours.get("accent"); accent_icons = new WeakMap(); }
 	volumeOncolor=colors.slidersOn;
 	progressOncolor=colors.slidersOn;
 	volumeOffcolor=colors.slidersOff;
@@ -501,6 +742,18 @@ function get_colors(){
 	adapt_display_to_layout();
 }
 function adapt_display_to_layout(new_track){
+	var centered = isCenteredBar();
+	if(centered !== centeredBar.active) { // sizes and positions differ between the two arrangements
+		centeredBar.active = centered;
+		if(!centered) properties.volumeA1waysVisible = savedVolumeVisible;
+		build_buttons();
+		if(!centered) VolumeSliderActive = savedVolumeVisible && layout_state.isEqual(0);
+	}
+	if(centered) properties.volumeA1waysVisible = true;
+	layoutBarButtons(new_track);
+	if(centered) layoutCenteredBar(window.Width);
+}
+function layoutBarButtons(new_track){
     if (typeof buttons_right.Volume.baseX === "number") buttons_right.Volume.x = buttons_right.Volume.baseX;
 	if(layout_state.isEqual(1)){
 		hideProgressWhenVolumeChange = true;
@@ -675,7 +928,7 @@ function build_buttons(){
 
 	buttons = {
 		Prev: new SimpleButton(button_left_m, button_top_m, controlsPx(41), controlsPx(41), "Prev", "Previous track" ,false, function () {
-			fb_play_from_playing(-1) //fb.Prev();
+			stepSong(-1);
 			g_tooltip.Deactivate();
 		},false,prev_img,prev_img_hover),
 		Pause: new SimpleButton(button_sep_value+button_left_m, button_top_m, controlsPx(41), controlsPx(41), "Play", "Play / pause",false, function () {
@@ -684,7 +937,7 @@ function build_buttons(){
 			g_tooltip.Deactivate();
 		},false,play_img,play_img_hover),
 		Next: new SimpleButton(button_sep_value*2+button_left_m, button_top_m, controlsPx(41), controlsPx(41), "Next", "Next track",false, function () {
-			fb_play_from_playing(1) //fb.Next();
+			stepSong(1);
 			g_tooltip.Deactivate();
 		},false,next_img,next_img_hover),
 		Stop: new SimpleButton(button_sep_value*3+button_left_m, button_top_m, controlsPx(41), controlsPx(41), "Stop", "Stop playback",false, function () {
@@ -694,11 +947,11 @@ function build_buttons(){
 	}
 	buttons_mini = {
 		Prev: new SimpleButton(-controlsPx(75)-mini_btns.button_width-controlsPx(2), mini_btns.button_top_m, controlsPx(21), controlsPx(21), "Prev", "Previous track",false, function () {
-			fb_play_from_playing(-1) //fb.Prev();
+			stepSong(-1);
 			g_tooltip.Deactivate();
 		},false,mini_prev_img,mini_prev_img_hover),
 		Next: new SimpleButton(-controlsPx(75), mini_btns.button_top_m, controlsPx(21), controlsPx(21), "Next", "Next track",false, function () {
-			fb_play_from_playing(1) //fb.Next();
+			stepSong(1);
 			g_tooltip.Deactivate();
 		},false,mini_next_img,mini_next_img_hover)
 
@@ -770,10 +1023,12 @@ function build_buttons(){
 		},false,false,random_img,random_img_hover),
 		Shuffle: new SimpleButton(-button_right_m-(button_width+button_padding)*(displayed_button++), buttons_right_top_m, button_width, controlsPx(32), "Shuffle", "Shuffle on/off"+"\n"+"(double click to randomize playing playlist)",false, function () {
 			g_tooltip.Deactivate();
+			if(centeredBar.active) { playMode.shuffle = !playMode.shuffle; applyPlayMode(); return; }
 			old_playback_order = plman.PlaybackOrder;
 			if(plman.PlaybackOrder!=4 && plman.PlaybackOrder!=3 && plman.PlaybackOrder!=5 && plman.PlaybackOrder!=6) plman.PlaybackOrder=4;
 			else plman.PlaybackOrder=0;
 		}, function () {
+			if(centeredBar.active) { playMode.shuffle = !playMode.shuffle; applyPlayMode(); return; } // two quick clicks are two clicks
 			plman.PlaybackOrder = old_playback_order;
 			wait_for_randomization=true;
 			if(!timers.waitForRandomization) {
@@ -789,6 +1044,7 @@ function build_buttons(){
 		},shuffle_img,shuffle_img_hover),
 		Repeat: new SimpleButton(-button_right_m-(button_width+button_padding)*(displayed_button++), buttons_right_top_m, button_width, controlsPx(32), "Repeat", "Repeat mode",false, function () {
 			g_tooltip.Deactivate();
+			if(centeredBar.active) { playMode.repeat = (playMode.repeat + 1) % 3; applyPlayMode(); return; }
 			if(plman.PlaybackOrder==0 && !properties.playandrandom && properties.repeatRandom) {
 				properties.playandrandom = true;
 				window.SetProperty("GLOBAL play and random",properties.playandrandom);
@@ -805,6 +1061,27 @@ function build_buttons(){
 			}
 			g_tooltip.ActivateDelay(get_repeat_tooltip(), g_cursor.x+10, g_cursor.y+20, globalProperties.tooltip_button_delay, 1200, false, 'Repeat');
 		},false,repeat_img,repeat_img_hover),
+		Queue: new SimpleButton(-9999, 0, controlsPx(32), controlsPx(32), "Queue", "Queue", false, function () {
+			g_tooltip.Deactivate();
+			if(layout_state.isEqual(0)) window.NotifyOthers("eole_right_panel", "queue");
+			else showQueueMenu(this.x + this.w, this.y);
+		},false,makeControlIcon(controlIconShapes.Queue, colors.normal_txt_secondary),makeControlIcon(controlIconShapes.Queue, colors.normal_txt)),
+		Lyrics: new SimpleButton(-9999, 0, controlsPx(32), controlsPx(32), "Lyrics", "Lyrics", false, function () {
+			g_tooltip.Deactivate();
+			toggleLyricsPanel();
+		},false,makeControlIcon(controlIconShapes.Lyrics, colors.normal_txt_secondary),makeControlIcon(controlIconShapes.Lyrics, colors.normal_txt)),
+		Tune: new SimpleButton(-9999, 0, controlsPx(32), controlsPx(32), "Tune", "Equalizer", false, function () {
+			g_tooltip.Deactivate();
+			window.NotifyOthers("eole_equalizer", 1);
+		},false,makeControlIcon(controlIconShapes.Tune, colors.normal_txt_secondary),makeControlIcon(controlIconShapes.Tune, colors.normal_txt)),
+		Compact: new SimpleButton(-9999, 0, controlsPx(32), controlsPx(32), "Compact", "Compact player", false, function () {
+			g_tooltip.Deactivate();
+			window.NotifyOthers("eole_compact", 1);
+		},false,makeControlIcon(controlIconShapes.Compact, colors.normal_txt_secondary),makeControlIcon(controlIconShapes.Compact, colors.normal_txt)),
+		Karaoke: new SimpleButton(-9999, 0, controlsPx(32), controlsPx(32), "Karaoke", "Karaoke (quieter vocals)", false, function () {
+			g_tooltip.Deactivate();
+			toggleKaraoke();
+		},false,makeControlIcon(controlIconShapes.Karaoke, colors.normal_txt_secondary),makeControlIcon(controlIconShapes.Karaoke, colors.normal_txt)),
 		Volume: new SimpleButton(-button_right_m-(button_width+button_padding)*(displayed_button++), buttons_right_top_m, button_width, controlsPx(32), "Volume", "",false, function () {
 			g_tooltip.Deactivate();
 			fb.VolumeMute();
@@ -837,6 +1114,7 @@ function build_buttons(){
 	if(!properties.displayMore){
 		buttons_right.More.changeState(ButtonStates.hide);
 	}
+	if(!centeredBar.active) ["Queue", "Lyrics", "Karaoke", "Tune", "Compact"].forEach(function(name) { buttons_right[name].changeState(ButtonStates.hide); });
 	displayed_button = 0;
 	for (var i in buttons_right) {
 		if(buttons_right[i].state != ButtonStates.hide) buttons_right[i].x = -button_right_m-(button_width+button_padding)*(displayed_button++);
@@ -962,6 +1240,7 @@ function calculate_onsize_vars(w, h){
 	} else {
 		volume_vars.margin_left = window.Width+buttons_right.Volume.x+button_width+button_padding-controlsPx(5);
 	}
+	if(centeredBar.active) layoutCenteredBar(w);
 	//Progress
     ww_progress = Math.max(0, w-progress_margin_left-progress_margin_right);
     volume_vars.width = Math.max(0, volume_vars.width);
@@ -982,11 +1261,18 @@ function drawControlsText(gr, text, font, color, x, y, width, height, flags) {
     }
     gr.GdiDrawText(text, font, color, x, y, Math.max(0, width), Math.max(0, height), flags || 0);
 }
+var barGlass = null, barNight = true; // what lies behind this bar, sent by the layout container
+setTimeout(function() { window.NotifyOthers("eole_title_glass_request", 0); }, 250);
 function on_paint(gr) {
 	gr.SetTextRenderingHint(globalProperties.TextRendering);
 
     //BG
 	gr.FillSolidRect(0, 0, ww, wh, colors.normal_bg);
+	if(barGlass && layout_state.isEqual(0)) {
+		var glassFrom = Math.max(0, barGlass.Width - ww); // the cover on the left is a panel of its own
+		gr.DrawImage(barGlass, 0, 0, ww, wh, glassFrom, 0, Math.min(ww, barGlass.Width), Math.min(wh, barGlass.Height), 0, 255);
+		if(barNight != !!properties.darklayout) gr.FillSolidRect(0, 0, ww, wh, ((0xCC * 0x1000000) + (colors.normal_bg & 0xFFFFFF)) | 0); // a dark bar in the light theme, or the other way round
+	}
     // BG wallpaper
     if(properties.showwallpaper && (typeof(g_wallpaperImg) == "undefined" || !g_wallpaperImg || update_wallpaper)) {
         g_wallpaperImg = setWallpaperImg(globalProperties.default_wallpaper, fb.GetNowPlaying());
@@ -1019,6 +1305,7 @@ function on_paint(gr) {
 	gr.FillGradRect(ww, 0, 1, wh, 90,colors.line_bottom,colors.line_bottom);
 	gr.FillGradRect(0, wh-1, ww, 1, 0,colors.line_bottom,colors.line_bottom);
 
+	if(centeredBar.active) { drawCenteredBar(gr); return; }
 	//Progress
     //Dynamic place the progress bar
     var offset_progress_top = 0;
@@ -1128,6 +1415,7 @@ function on_paint(gr) {
 }
 
 function is_hover_volume(x,y){
+    if(centeredBar.active) return is_hover_volume_slider(x,y) || (volume_vars.hover_slider = false);
     if(x>volume_vars.margin_left-volume_popup_img.Width-controlsPx(10) && x<=volume_vars.margin_left+volume_vars.width+controlsPx(30) && y>0 && y<=wh && VolumeSliderActive) return true;
     return false;
 }
@@ -1153,6 +1441,11 @@ function controlsInfoHit(y) {
 }
 function is_hover_title(x,y){
 	if(!fb.IsPlaying) return false;
+    if(centeredBar.active) {
+		if(overCenteredInfo(x,y)) return true;
+		if(g_tooltip.getActiveZone()=='track_title') g_tooltip.Deactivate();
+		return false;
+	}
     if(controlsInfoHit(y) && x>progress_margin_left && x<progress_margin_left+Math.min(ww_progress-timeInfo_length,g_panel.get_fullTitle_length()) && !hoovervolume && !(layout_state.isEqual(1) && VolumeSliderActive)) 	return true;
     else {
 		if(g_tooltip.getActiveZone()=='track_title') g_tooltip.Deactivate();
@@ -1160,6 +1453,7 @@ function is_hover_title(x,y){
 	}
 }
 function is_hover_time_elapsed(x,y){
+	if(centeredBar.active) return x>progress_margin_left-controlsPx(60) && x<progress_margin_left && y>progress_margin_top-controlsPx(10) && y<progress_margin_top+controlsPx(10);
 	if(properties.showTrackInfo){
 		if(controlsInfoHit(y) && x>progress_margin_left+ww_progress-timeInfo_length && x<progress_margin_left+ww_progress) return true;
 	} else {
@@ -1168,6 +1462,7 @@ function is_hover_time_elapsed(x,y){
     return false;
 }
 function is_hover_track_info(x,y){
+	if(centeredBar.active) return overCenteredInfo(x,y);
     if(controlsInfoHit(y) && x>progress_margin_left && x<progress_margin_left+ww_progress-timeInfo_length) return true;
     return false;
 }
@@ -1186,6 +1481,7 @@ function getVolume(){
 	return volume_linear;
 }
 function on_mouse_lbtn_down(x,y,m){
+	window.NotifyOthers("eole_menu_close", 0);
 	if(g_cursor.x!=x || g_cursor.y!=y) on_mouse_move(x,y);
 	//Volume
     if(is_hover_volume_slider(x,y) && !is_hover_volume_btn(x,y)) {
@@ -1205,7 +1501,8 @@ function on_mouse_lbtn_down(x,y,m){
         window.Repaint();
     }
 
-	if(!seekClick && is_hover_track_info(x,y)) {
+	if(!seekClick && overBarHeart(x, y)) { g_tooltip.Deactivate(); toggleBarHeart(); }
+	else if(!seekClick && is_hover_track_info(x,y)) {
 		showNowPlaying();
 	}
 
@@ -1251,7 +1548,7 @@ function on_mouse_lbtn_up(x,y,m){
 	mouse_dble_clic = false;
 }
 function on_mouse_lbtn_dblclk(x, y) {
-	if(is_hover_track_info(x,y)) {
+	if(!overBarHeart(x, y) && is_hover_track_info(x,y)) {
 		showNowPlaying(true);
 	}
     if (cur_btn) {
@@ -1453,6 +1750,7 @@ function on_mouse_wheel(step, stepstrait, delta){
 	else intern_step = stepstrait/delta;
 
 	if(utils.IsKeyPressed(VK_CONTROL)) { // zoom all elements
+		EoleZoom(intern_step); return;
 		var zoomStep = 1;
 		var previous = globalProperties.fontAdjustement;
 		if(!timers.mouseWheel) {
@@ -1884,12 +2182,28 @@ function on_key_down(vkey) {
 	switch (vkey) {
 	case VK_ESCAPE:
 		if(g_uihacks.getFullscreenState()) g_uihacks.setFullscreenState(false);
+		else window.NotifyOthers("eole_escape", 0); // closes the lyrics, a pop-up or a page
 		break;
 	};
 }
 function on_notify_data(name, info) {
     if (EoleScaling.onNotify(name, info)) { refreshControlsScale(); return; }
     switch(name) {
+		case "eole_page_state": pageOnTop = info; window.Repaint(); break;
+		case "eole_play_mode_request": window.NotifyOthers("eole_play_mode", playMode.repeat); window.NotifyOthers("eole_shuffle", playMode.shuffle); break;
+		case "eole_bar_glass":
+			try { barGlass = info && info.w > 0 ? gdi.CreateImageFromPixelData(new Uint8Array(info.data.buffer || info.data), info.w, info.h, "bgra32") : null; barNight = !!(info && info.night); } catch(e) { barGlass = null; console.log("Eole player bar: " + e); }
+			window.Repaint();
+		break;
+		case "eole_neighbours": try { neighbours = JSON.parse(info); } catch(e) {} break;
+		case "eole_play_switch": // from the compact player
+			if(info == "shuffle") playMode.shuffle = !playMode.shuffle; else playMode.repeat = (playMode.repeat + 1) % 3;
+			applyPlayMode();
+		break;
+		case "eole_karaoke": if(info == -1 || !!info != karaoke.on) toggleKaraoke(); break; // from the lyrics view
+		case "eole_karaoke_request": window.NotifyOthers("eole_karaoke_state", karaoke.on); break;
+		case "eole_eq_state": equalizerOn = !!info; window.Repaint(); break;
+		case "eole_right_state": rightPanelView = info; window.Repaint(); break;
 		case "smoothProgressChanged":
 			window.SetProperty("GLOBAL Smooth progress bars", info === true);
 			applySmoothProgressSetting(info === true);
@@ -2359,6 +2673,8 @@ function draw_menu() {
 		lyrics_menu.AppendTo(basemenu,MF_STRING, "Current panel settings");
 		lyrics_menu.AppendMenuItem(MF_STRING, 4004, "Enable Dark theme");
 		lyrics_menu.CheckMenuItem(4004, properties.lyrics_dark_theme);
+		lyrics_menu.AppendMenuItem(MF_STRING, 4009, "Large lyrics on album colour");
+		lyrics_menu.CheckMenuItem(4009, properties.lyrics_cover_style);
 	} else if(main_panel_state.isEqual(3)){
 		basemenu.AppendMenuSeparator();
 		visu_menu.AppendTo(basemenu,MF_STRING, "Current panel settings");
@@ -2451,6 +2767,11 @@ function draw_menu() {
 		window.SetProperty("BIO dark theme", properties.bio_dark_theme);
         window.Repaint();
         break;
+   case (idx == 4009):
+		properties.lyrics_cover_style = !properties.lyrics_cover_style;
+		window.SetProperty("LYRICS cover style", properties.lyrics_cover_style);
+		window.NotifyOthers("lyrics_cover_style", properties.lyrics_cover_style);
+		break;
    case (idx == 4004):
 		properties.lyrics_dark_theme=!properties.lyrics_dark_theme;
         window.NotifyOthers("lyrics_dark_theme",properties.lyrics_dark_theme);
@@ -2490,6 +2811,8 @@ function draw_menu() {
     wallpaper_visibility = undefined;
     wallpaper_blur = undefined;
 }
+// Menus of the right-hand buttons open just above their button.
+function aboveButton(name, x, y) { var b = buttons_right[name]; return centeredBar.active && b ? [Math.round(b.x), Math.round(b.y - controlsPx(4))] : [x, y]; }
 function randomPlayMenu(x, y){
 
         var _menu = window.CreatePopupMenu();
@@ -2516,7 +2839,7 @@ function randomPlayMenu(x, y){
 
 		genrePopupMenu.AppendTo(_menu, MF_STRING, "A specific genre");
 
-        idx = _menu.TrackPopupMenu(x-(properties.displayDevice?100:0),y,0x0020);
+        idx = _menu.TrackPopupMenu(aboveButton("playRandom", x-(properties.displayDevice?100:0), y)[0], aboveButton("playRandom", x, y)[1], 0x0020);
         switch(true) {
             case (idx == 2):
                 properties.random_function = '20_albums';
@@ -2585,7 +2908,7 @@ function menuOutputAndDSP(x, y){
 		menu.AppendMenuItem(MF_GRAYED, 0, "You didn't define any DSP presets.");
 		menu.AppendMenuItem(MF_GRAYED, 0, "Foobar > File > Preference > Playback > DSP manager");
 	}
-	var idx = menu.TrackPopupMenu(x, y, 0x0020);
+	var idx = menu.TrackPopupMenu(aboveButton("Device", x, y)[0], aboveButton("Device", x, y)[1], 0x0020);
 	if (idx > 0 && idx < 999) fb.RunMainMenuCommand(outputs[idx - 1].name); 
 	else if (idx > 999) fb.SetDSPPreset(idx-1000); 
 }
@@ -2752,7 +3075,7 @@ function moreMenu(x, y){
 
 		_menu_button.AppendTo(_moreMenu,MF_STRING, "Visible buttons");
 
-        idx = _moreMenu.TrackPopupMenu(x,y,0x0008 | 0x0020);
+        idx = _moreMenu.TrackPopupMenu(x, aboveButton("More", x, y)[1], 0x0008 | 0x0020);
 
         switch(true) {
 			case (idx == 1):
@@ -3046,7 +3369,7 @@ function schedulerMenu(x, y){
 			}
 		_schedulerMenu.CheckMenuRadioItem(3018, 3023, checked_item);
 
-        idx = _schedulerMenu.TrackPopupMenu(x,y,0x0020);
+        idx = _schedulerMenu.TrackPopupMenu(aboveButton("Scheduler", x, y)[0], aboveButton("Scheduler", x, y)[1], 0x0020);
 
         switch(true) {
 			case (idx == 3018):
@@ -3334,27 +3657,14 @@ function draw_settings_menu(x,y){
         if(custom_rows) _menu_track_infos.AppendMenuItem(properties.showTrackInfo?MF_STRING:MF_GRAYED, 3032, "Reset");		
 		_menu_track_infos.AppendTo(_menu,MF_STRING, "Track details");
 		
-		_menu.AppendMenuItem(MF_STRING, 3030, "Always show volume bar");
+		_menu.AppendMenuItem(layout_state.isEqual(0) ? MF_STRING : MF_GRAYED, 3050, "Centered player bar");
+		_menu.CheckMenuItem(3050, isCenteredBar());
+		_menu.AppendMenuItem(centeredBar.active ? MF_GRAYED : MF_STRING, 3030, "Always show volume bar");
 		_menu.CheckMenuItem(3030, properties.volumeA1waysVisible);		
 		_menu.AppendMenuItem(MF_STRING, 3016, "Show now playing artwork");
 		_menu.CheckMenuItem(3016, (layout_state.isEqual(0)?coverpanel_state_big.isActive():coverpanel_state_mini.isActive()));
 
 		_menu.AppendMenuSeparator();
-		_menu3.AppendMenuItem(MF_STRING, 200, "Enable");
-		_menu3.CheckMenuItem(200, properties.showwallpaper);
-		_menu3.AppendMenuItem(MF_STRING, 220, "Blur");
-		_menu3.CheckMenuItem(220, properties.wallpaperblurred);
-
-		_menu3A.AppendMenuItem(MF_STRING, 221, "Filling");
-		_menu3A.CheckMenuItem(221, properties.wallpaperdisplay==0);
-		_menu3A.AppendMenuItem(MF_STRING, 222, "Adjust");
-		_menu3A.CheckMenuItem(222, properties.wallpaperdisplay==1);
-		_menu3A.AppendMenuItem(MF_STRING, 223, "Stretch");
-		_menu3A.CheckMenuItem(223, properties.wallpaperdisplay==2);
-		_menu3A.AppendTo(_menu3,MF_STRING, "Wallpaper size");
-
-		_menu3.AppendTo(_menu,MF_STRING, "Background Wallpaper");
-
 		_menu_slider.AppendMenuItem(MF_STRING, 3024, "Circle");
 		_menu_slider.CheckMenuItem(3024, properties.cursor_style==0);
 		_menu_slider.AppendMenuItem(MF_STRING, 3025, "Plain disk");
@@ -3572,9 +3882,13 @@ function draw_settings_menu(x,y){
 				on_size(window.Width, window.Height);
 				window.Repaint();
                 break;
+            case (idx == 3050):
+				setCenteredBar(!isCenteredBar());
+                break;
             case (idx == 3030):
 				properties.volumeA1waysVisible = !properties.volumeA1waysVisible;
 				VolumeSliderActive = properties.volumeA1waysVisible;
+				savedVolumeVisible = properties.volumeA1waysVisible;
 				window.SetProperty("_DISPLAY always show volume bar", properties.volumeA1waysVisible);
 				build_buttons();
 				adapt_display_to_layout();
@@ -3627,6 +3941,27 @@ function draw_settings_menu(x,y){
 }
 // ===================================================== // Buttons standard function
 
+// Icons of active modes are tinted once per image and reused.
+var accent_colour = EoleColours.get("accent"), accent_icons = new WeakMap();
+function accentIcon(img) {
+	if(!accent_icons.has(img)) accent_icons.set(img, img.CreateShapeMask(accent_colour));
+	return accent_icons.get(img);
+}
+var neighbours = {next: "", prev: ""}; // the songs around the playing one, told by the layout container
+function tipOf(button) {
+	if(!centeredBar.active || !layout_state.isEqual(0)) return button.tooltip_text;
+	switch(button.text) {
+		case "Shuffle": return playMode.shuffle ? "Disable shuffle" : "Enable shuffle";
+		case "Repeat": return ["Enable repeat", "Enable repeat one", "Disable repeat"][playMode.repeat];
+		case "Prev": return neighbours.prev || "Previous";
+		case "Next": return neighbours.next || "Next";
+		case "Play": return fb.IsPlaying && !fb.IsPaused ? "Pause" : "Play";
+		case "Volume": return fb.Volume <= -100 ? "Unmute" : "Mute";
+		case "Rating": return "Rate this song";
+		case "Karaoke": return "Karaoke";
+	}
+	return button.tooltip_text;
+}
 function SimpleButton(x, y, w, h, text, tooltip_text, fonDown, fonUp, fonDbleClick, N_img, H_img, state) {
     this.state = state ? state : ButtonStates.normal;
     this.x = x;
@@ -3651,6 +3986,7 @@ function SimpleButton(x, y, w, h, text, tooltip_text, fonDown, fonUp, fonDbleCli
     this.changeState = function (state) {
         var old_state = this.state;
         this.state = state;
+		if(state==ButtonStates.down && old_state!=ButtonStates.down && !this.hide) EolePop.start(this);
 		if(this.state==ButtonStates.hover && this.cursor != IDC_HAND) {
 			g_cursor.setCursor(IDC_HAND,this.text);
 			this.cursor = IDC_HAND;
@@ -3776,13 +4112,20 @@ function SimpleButton(x, y, w, h, text, tooltip_text, fonDown, fonUp, fonDbleCli
 			case ButtonStates.hide:
 				return;
         }
-        switch (this.state) {
-			case ButtonStates.normal:
-				gr.DrawImage(b_img, real_x_position, this.y, this.w, this.h, 0, 0, b_img.Width, b_img.Height,0,255);
-				break;
-			default:
-				gr.DrawImage(b_img, real_x_position, this.y, this.w, this.h, 0, 0, b_img.Width, b_img.Height,0,255);
-				break;
+        if(this.text=="Play" && centeredBar.active) {
+			drawRoundPlay(gr, real_x_position, this.y, this.w, EolePop.scale(this, Date.now()), this.state!=ButtonStates.normal);
+			return;
+		}
+        var turnedOn = (this.text=="Tune" && equalizerOn) || (this.text=="Queue" && (rightPanelView=="queue" || rightPanelView=="recent")) || (this.text=="Lyrics" && main_panel_state.isEqual(4) && !pageOnTop) || (this.text=="Karaoke" && karaoke.on) || (this.text=="Shuffle" && (centeredBar.active ? playMode.shuffle : plman.PlaybackOrder>=3)) || (this.text=="Repeat" && (centeredBar.active ? playMode.repeat>0 : plman.PlaybackOrder==1 || plman.PlaybackOrder==2));
+        var barShape = centeredBar.active && (this.text=="Repeat" && playMode.repeat==2 ? "RepeatOne" : ["Shuffle", "Repeat", "Prev", "Next"].indexOf(this.text) >= 0 && this.text);
+        if(barShape) b_img = barIcon(barShape, turnedOn ? accent_colour : this.state==ButtonStates.normal ? colors.normal_txt_secondary : colors.normal_txt);
+        else if(turnedOn) b_img = accentIcon(this.N_img);
+        EolePop.draw(gr, this, b_img, real_x_position, this.y, this.w, this.h, 255);
+        if(turnedOn) {
+            var dot = controlsPx(4);
+            gr.SetSmoothingMode(2);
+            gr.FillEllipse(real_x_position + Math.round((this.w - dot) / 2), this.y + this.h - dot, dot, dot, accent_colour);
+            gr.SetSmoothingMode(0);
         }
     }
 
@@ -3817,10 +4160,10 @@ function SimpleButton(x, y, w, h, text, tooltip_text, fonDown, fonUp, fonDbleCli
 				}
 			break;
 			case 'move':
-				if(this.tooltip_text!='' && g_tooltip.activeZone != this.text){
-					if(this.text=='Repeat'){
+				if(tipOf(this)!='' && g_tooltip.activeZone != this.text){
+					if(this.text=='Repeat' && !centeredBar.active){
 						var tooltip_text = get_repeat_tooltip();
-					} else var tooltip_text = this.tooltip_text;
+					} else var tooltip_text = tipOf(this);
 					g_tooltip.ActivateDelay(tooltip_text, x+10, y+20, globalProperties.tooltip_button_delay, 1200, false, this.text);
 					this.tooltip_activated = true;
 				} else if(this.tooltip_activated && this.state!=ButtonStates.hover && g_tooltip.activeZone == this.text){
@@ -3832,6 +4175,7 @@ function SimpleButton(x, y, w, h, text, tooltip_text, fonDown, fonUp, fonDbleCli
     }
 }
 function get_repeat_tooltip(){
+	if(centeredBar.active) return ["Enable repeat", "Enable repeat one", "Disable repeat"][playMode.repeat];
 	if(plman.PlaybackOrder==0 && properties.playandrandom) {
 		var tooltip_text = 'Play tracks of the same genre at the end of playlist';
 	} else if(plman.PlaybackOrder==0){
@@ -4101,4 +4445,14 @@ function on_script_unload() {
 	stopProgressAnimation();
 }
 on_init();
-
+// Spotify's bar has no stop button; the one from before is taken off once.
+if(properties.centeredBar && !window.GetProperty("_DISPLAY stop button retired", false)) {
+	window.SetProperty("_DISPLAY stop button retired", true);
+	window.SetProperty("_DISPLAY stop btn", properties.displayStop = false);
+	setTimeout(function() { adapt_display_to_layout(); on_size(window.Width, window.Height); window.Repaint(); }, 500);
+}
+// The centered bar needs the full height; leave the compact bar once, later choices are kept.
+if(properties.centeredBar && !window.GetProperty("_DISPLAY centered bar introduced", false)) {
+	window.SetProperty("_DISPLAY centered bar introduced", true);
+	if(mini_controlbar.isActive()) setTimeout(function() { setCenteredBar(true); }, 1000);
+}

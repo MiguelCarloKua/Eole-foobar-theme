@@ -399,6 +399,7 @@ function on_mouse_lbtn_up(x, y) {
 }
 
 function on_mouse_lbtn_down(x, y) {
+	window.NotifyOthers("eole_menu_close", 0);
   g_down = true;
   click_on_btn = false;
   cur_btn = chooseButton(x, y);
@@ -411,7 +412,7 @@ function on_mouse_lbtn_down(x, y) {
 
   !fb.IsPlaying
     ? play_random(properties.random_function)
-    : !click_on_btn && showNowPlaying(false);
+    : !click_on_btn && (layout_state.isEqual(0) ? window.NotifyOthers("eole_right_panel", "now") : showNowPlaying(false));
 
   g_tooltip.Deactivate();
 }
@@ -1219,6 +1220,7 @@ function on_mouse_wheel(step, stepstrait, delta) {
 	if(typeof(stepstrait) == "undefined" || typeof(delta) == "undefined") intern_step = step;
 	else intern_step = stepstrait/delta;
 	if(utils.IsKeyPressed(VK_CONTROL)) { // zoom all elements
+		EoleZoom(intern_step); return;
 		var zoomStep = 1;
 		var previous = globalProperties.fontAdjustement;
 		if(!timers.mouseWheel) {

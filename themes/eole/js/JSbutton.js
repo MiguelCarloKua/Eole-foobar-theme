@@ -138,12 +138,14 @@ function JSButton(x, y, w, h, label, name, tooltip_text, fonDown, fonUp, fonDble
 		}
 		
 		if(this.name == "Foobar"){
-			if(compact_titlebar.isActive() && layout_state.isEqual(0)) gr.FillSolidRect(this.x+this.w-1, 0, 1, this.h, colors.settings_btn_line);
+			var slim = typeof slimOn == "function" && slimOn();
+			if(slim) {} // no dividers
+			else if(compact_titlebar.isActive() && layout_state.isEqual(0)) gr.FillSolidRect(this.x+this.w-1, 0, 1, this.h, colors.settings_btn_line);
 			else {
 				gr.FillSolidRect(this.x+this.w-1, 0, 1, this.h, colors.settings_btn_line);
 				gr.FillSolidRect(0, this.h-1, this.x+this.w-1, 1, colors.settings_btn_line);
 			}
-			if(this.state==ButtonStates.hover || this.state==ButtonStates.down){
+			if(!slim && (this.state==ButtonStates.hover || this.state==ButtonStates.down)){
 				gr.FillSolidRect(this.x, -1, this.w-1, this.h, colors.settings_btn_hover_bg);
 			}	
 		}
@@ -167,6 +169,12 @@ function JSButton(x, y, w, h, label, name, tooltip_text, fonDown, fonUp, fonDble
 			text_color = (this.name == "Foobar")?colors.normal_txt:colors.inactive_txt;			
 		}
 		
+		if((this.name == "home" || this.name == "view" || this.name == "Foobar" && slim) && this.state!=ButtonStates.normal) {
+			var disc = this.scaleGeometry(36);
+			gr.SetSmoothingMode(2);
+			gr.FillEllipse(this.x+Math.round((this.w-disc)/2), this.y+Math.round((this.h-disc)/2), disc, disc, colors.settings_btn_hover_bg);
+			gr.SetSmoothingMode(0);
+		}
 		if(!this.display_label || this.label=="") {
 			var btn_x = this.x+Math.floor((this.w-b_img.Width)/2)+this.img_x_adjustement;
 		}

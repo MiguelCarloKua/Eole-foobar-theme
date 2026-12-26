@@ -7,6 +7,7 @@ var header_height = 135;
 var ww = 0;
 var wh = 0;
 var lyricsText_Width = -1;
+var resize_timer = 0;
 fb.TitleFormat("%esl_expose_api%").Eval(true);
 var esl = new ActiveXObject("ESLyric");
 var eslPanel = esl.GetAll();
@@ -15,6 +16,7 @@ var Update_Required_function= "";
 var btn_initialized = false;
 var images = {};
 var properties = {
+	coverStyle: window.GetProperty("LYRICS cover style", true),
 	panelName: 'WSHlyrics_title',
 	panelFontAdjustement: window.GetProperty("MAINPANEL: Panel font Adjustement", 0),
     enableDiskCache: window.GetProperty("COVER Disk Cache", true),
@@ -78,8 +80,13 @@ function on_key_down(vkey) {
 	}
 };
 function on_size(w, h) {
+    var resized = w > 0 && w !== ww;
     ww = w;
     wh = h;
+    if(resized) {
+        clearTimeout(resize_timer);
+        resize_timer = setTimeout(apply_cover_style, 200);
+    }
 }
 function on_paint(gr) {
 	/*if(Update_Required_function!="") {
@@ -120,7 +127,46 @@ function get_colors() {
 	eslPanel.SetTextColor(colors.normal_txt);
 	eslPanel.SetTextHighlightColor(colors.highlight_txt);
 	eslPanel.SetBackgroundColor(colors.normal_bg);
+	window.NotifyOthers("eole_lyrics_back", colors.normal_bg);
+	apply_cover_style();
 };
+// Large left-aligned lines on a dark shade of the album cover.
+function lyrics_option(name) { // older lyrics components lack some options
+	try { eslPanel[name].apply(eslPanel, Array.prototype.slice.call(arguments, 1)); } catch(e) {}
+}
+function cover_style_colours(cover) {
+	var best = null, palette = cover ? cover.GetColourScheme(6) : [];
+	palette.forEach(function(colour, i) {
+		var hsl = RGB2HSL(colour), score = hsl.S * (1 - Math.abs(hsl.L - 45) / 70) - i * 3;
+		if(!best || score > best.score) best = {H: hsl.H, S: hsl.S, score: score};
+	});
+	if(!best || best.S < 12) return {back: RGB(38, 38, 38), text: RGB(150, 150, 150)};
+	return {back: HSL2RGB(best.H, Math.min(best.S, 75), 17), text: HSL2RGB(best.H, Math.min(best.S, 70), 70)};
+}
+function paint_cover_style(cover) {
+	var c = cover_style_colours(cover);
+	eslPanel.SetBackgroundColor(c.back);
+	window.NotifyOthers("eole_lyrics_back", c.back);
+	eslPanel.SetTextColor(c.text);
+	eslPanel.SetTextHighlightColor(RGB(255, 255, 255));
+	lyrics_option("SetTextPlayedColor", c.text);
+}
+var cover_request = 0;
+function apply_cover_style() {
+	if(!properties.coverStyle) return;
+	var side = ww > 0 ? Math.round(ww * 0.12) : EoleScaling.scale(60);
+	lyrics_option("SetTextFont", g_fname, EoleScaling.scale(34), 1);
+	lyrics_option("SetTextAlign", 0);
+	lyrics_option("SetHorizMargin", side, side);
+	lyrics_option("SetLineSpace", EoleScaling.scale(6));
+	lyrics_option("SetSentenceSpace", EoleScaling.scale(26));
+	lyrics_option("SetBackgroundType", 0);
+	var track = fb.GetNowPlaying(), request = ++cover_request;
+	if(!track) { paint_cover_style(null); return; }
+	utils.GetAlbumArtAsyncV2(window.ID, track, 0, false).then(function(result) {
+		if(request === cover_request) paint_cover_style(result.image);
+	}, function() { if(request === cover_request) paint_cover_style(null); });
+}
 function on_mouse_rbtn_up(x, y){
 	var _menu = window.CreatePopupMenu();
 	var idx;
@@ -167,6 +213,7 @@ gb = searching_img.GetGraphics();
 searching_img.ReleaseGraphics(gb);
 
 function on_playback_new_track(){
+	apply_cover_style();
 	if(window.IsVisible) {
 		//eslPanel.SetTextColor(colors.normal_bg);
 		//eslPanel.SetBackgroundType(1);
@@ -189,6 +236,7 @@ function on_mouse_wheel(step, stepstrait, delta){
 	if(typeof(stepstrait) == "undefined" || typeof(delta) == "undefined") intern_step = step;
 	else intern_step = stepstrait/delta;
 	if(utils.IsKeyPressed(VK_CONTROL)) { // zoom all elements
+		EoleZoom(intern_step); return;
 		var zoomStep = 1;
 		var previous = globalProperties.fontAdjustement;
 		if(!timers.mouseWheel) {
@@ -239,6 +287,12 @@ function on_notify_data(name, info) {
 		break;
 		case "cover_cache_finalized":
 			window.Repaint();
+		break;
+		case "lyrics_cover_style":
+			properties.coverStyle = info;
+			window.SetProperty("LYRICS cover style", info);
+			get_colors();
+			if(!info) lyrics_option("SetUseCustomFont", 0);
 		break;
 		case "lyrics_dark_theme":
 			properties.darklayout = info;

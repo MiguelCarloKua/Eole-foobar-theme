@@ -105,11 +105,11 @@ var main_panel_state = new oPanelSetting("main_panel_state", "MAINPANEL_", 0, 0,
 var layout_state = new oPanelSetting("layout_state", "LAYOUT_", 0, 0, 1);
 
 // Shared scaling policy; consumers opt in explicitly.
-// 0 = Auto, 1..7 = 100%, 125%, 133%, 150%, 166%, 175%, 200%.
-var interface_scaling_mode = new oPanelSetting("interface_scaling_mode", "INTERFACESCALING_", 0, 0, 7, true, false);
+// 0 = Auto, 1..7 = 100%, 125%, 133%, 150%, 166%, 175%, 200%. From 50 on it is a percentage (Ctrl + wheel).
+var interface_scaling_mode = new oPanelSetting("interface_scaling_mode", "INTERFACESCALING_", 0, 0, 400, true, false);
 var EoleScaling = {
     isValidMode: function (mode) {
-        return typeof mode === 'number' && isFinite(mode) && Math.floor(mode) === mode && mode >= 0 && mode <= 7;
+        return typeof mode === 'number' && isFinite(mode) && Math.floor(mode) === mode && (mode >= 0 && mode <= 7 || mode >= 50 && mode <= 400);
     },
     getMode: function () {
         var mode = interface_scaling_mode.getValue();
@@ -117,6 +117,7 @@ var EoleScaling = {
     },
     getFactor: function () {
         var mode = this.getMode();
+        if (mode >= 50) return mode / 100;
         if (mode !== 0) return [1, 1, 1.25, 1.33, 1.5, 1.66, 1.75, 2][mode];
         try {
             var dpi = window.DPI;
@@ -191,6 +192,8 @@ var trackinfostext_state = new oPanelSetting("trackinfostext_state", "TRACKINFOS
 //Panels width
 var libraryfilter_width = new oPanelSetting("libraryfilter_width", "LIBRARYFILTERWIDTH_", 210, 100, 900);
 var playlistpanel_width = new oPanelSetting("playlistpanel_width", "PLAYLISTPANELWIDTH_", 180, 100, 900);
+var drawer_state = new oPanelSetting("drawer_state", "DRAWER_", 2, 0, 2, true, false);
+var drawer_width = new oPanelSetting("drawer_width", "DRAWERWIDTH_", 240, 100, 900, true, false);
 var rightplaylist_width = new oPanelSetting("rightplaylist_width", "RIGHTPLAYLISTWIDTH_", 210, 100, 900);
 
 //Theme version
@@ -260,3 +263,39 @@ function getRightPlaylistState(){
 	//return (!trackinfoslib_state.isActive() && nowplayinglib_state.isActive());
 }
 
+// Shared by all panels except the layout containers.
+//  * Zooming: hidden panels rebuild when they are shown again, visible ones once instead of twice.
+//  * A dialog of the outer container dims the panels around it.
+function eoleWrapPanel() {
+    var all = globalThis, notified = all.on_notify_data, painted = all.on_paint, waiting = null, dimmed = 0;
+    if (typeof notified !== 'function' || typeof painted !== 'function') return;
+    function rebuild() {
+        var now = waiting;
+        waiting = null;
+        if (!now) return;
+        if ('interface_scaling_mode' in now) {
+            if ('set_font' in now && typeof globalProperties !== 'undefined') {
+                globalProperties.fontAdjustement = now.set_font;
+                window.SetProperty('GLOBAL Font Adjustement', now.set_font);
+            }
+            notified('interface_scaling_mode', now.interface_scaling_mode);
+        }
+        if ('set_font' in now) notified('set_font', now.set_font);
+    }
+    all.on_notify_data = function (name, info) {
+        if (name === 'eole_colours') { EoleColours.read(info); if (typeof get_colors === 'function') get_colors(); window.Repaint(); return; }
+        if (name === 'eole_dim') { dimmed = Number(info); window.Repaint(); return; }
+        if (name === 'interface_scaling_mode' || name === 'set_font') {
+            if (!waiting) { waiting = {}; if (window.IsVisible) setTimeout(rebuild, 0); }
+            waiting[name] = info;
+            return;
+        }
+        return notified.apply(all, arguments);
+    };
+    all.on_paint = function (gr) {
+        if (waiting) rebuild();
+        painted(gr);
+        if (dimmed) gr.FillSolidRect(0, 0, window.Width, window.Height, (Math.round(0xB0 * dimmed) * 0x1000000) | 0);
+    };
+}
+if (typeof eoleContainer === 'undefined') setTimeout(eoleWrapPanel, 0);

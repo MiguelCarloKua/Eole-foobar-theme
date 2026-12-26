@@ -82,7 +82,9 @@ var properties = {
 	SuperCompact_titlebar: window.GetProperty("_PROPERTY: Compactify panels buttons", false),
 	panelFontAdjustement: 0,
 	toUpperCase: window.GetProperty("_DISPLAY: panels btn text to uppercase", false),
+	quickSearch: window.GetProperty("_DISPLAY: quick search results", true),
 	alwaysShowSearch: window.GetProperty("_DISPLAY: always show search box", true),
+	slimBar: window.GetProperty("_DISPLAY: slim title bar", true),
 	mini_mainmenu_button: window.GetProperty("_DISPLAY: mini main menu button", false),
 }
 if(globalProperties.deleteDiskCache) {
@@ -106,8 +108,8 @@ var cSearchBoxMainLight = {
 	width:270,
 	marginRight:128,
 	marginLeft:5,
-	marginTop:35,
-	marginBottom:0,
+	marginTop:33,
+	marginBottom:3,
 	paddingLeft:37,
 	paddingRight:40,
 	paddingTop:5,
@@ -130,8 +132,8 @@ var cSearchBoxMainDark = {
 	width:270,
 	marginRight:128,
 	marginLeft:5,
-	marginTop:35,
-	marginBottom:0,
+	marginTop:33,
+	marginBottom:3,
 	paddingLeft:37,
 	paddingRight:40,
 	paddingTop:5,
@@ -147,6 +149,17 @@ var cSearchBoxMini = {
 	paddingRight:40,
 	paddingTop:6,
 	paddingBottom:4
+};
+var cSearchBoxSlim = {
+	width:400,
+	marginRight:270,
+	marginLeft:110,
+	marginTop:7,
+	marginBottom:7,
+	paddingLeft:37,
+	paddingRight:40,
+	paddingTop:5,
+	paddingBottom:6
 };
 var btn = {
 	width:85,
@@ -169,6 +182,59 @@ var btn = {
 	margin:15,
 };
 
+// Quick search: results appear while typing, in a page drawn by the outer layout container.
+function quickSearchOn() { return properties.quickSearch && layout_state.isEqual(0); }
+function pillSearch() { return layout_state.isEqual(0) && (!compact_titlebar.isActive() || slimOn()); }
+// One row: menu, home, search, view and window buttons. The other views are in the menu.
+function slimOn() { return properties.slimBar && layout_state.isEqual(0) && compact_titlebar.isEqual(2); }
+function searchPinned() { return slimOn() || properties.alwaysShowSearch && !compact_titlebar.isActive(); }
+var rightPanelView = "";
+function openView(view) {
+	main_panel_state.setValue(view); // first the view, then the page on top of it, so that no other view shows through
+	window.NotifyOthers("eole_page_close", 0);
+	get_colors();g_searchbox.adapt_look_to_layout();
+	window.Repaint();
+}
+// Only while the drawer is hidden; phone-size windows have a tab for it at the bottom.
+function drawerHidden() { return slimOn() && drawer_state.isEqual(0) && ww >= titlePx(560); }
+var navState = "00"; // whether there is a way back and a way forward
+function navShown() { return slimOn() && ww >= titlePx(620); }
+function navWidth() { return navShown() ? buttons.Back.w + buttons.Forward.w : 0; }
+function showNav() {
+	if(!buttons.Back) return;
+	[[buttons.Back, "nav_back", 0], [buttons.Forward, "nav_forward", 1]].forEach(function(b) {
+		b[0].setVisibility(navShown());
+		b[0].N_img = b[0].H_img = b[0].D_img = images[b[1] + (navState.charAt(b[2]) == "1" ? "" : "_off") + "_img"];
+	});
+}
+setTimeout(function() { window.NotifyOthers("eole_nav_request", 0); }, 300);
+var viewUseful = false; // the open page has something to sort
+function showDrawerButton() {
+	buttons.Drawer.setVisibility(drawerHidden());
+	SetPseudoCaption();
+	window.Repaint();
+}
+function goHome() {
+	main_panel_state.setValue(0); // the home page itself is drawn by the layout container
+	get_colors();g_searchbox.adapt_look_to_layout();
+	window.Repaint();
+	window.NotifyOthers("eole_home", 0);
+}
+// Centered in the window, or pushed right when the tabs need the room.
+function placePillSearch() {
+	if(slimOn()) {
+		var from = cSearchBox.marginLeft + navWidth() + (drawerHidden() ? buttons.Drawer.w : 0), to = ww - cSearchBox.marginRight, room = Math.max(0, Math.min(titlePx(480), to - from));
+		return {w: room, x: Math.max(from, Math.min(to - room, Math.round((ww - room) / 2)))};
+	}
+	var tabs = main_panel_btns.x, gap = titlePx(12), right = ww - cSearchBox.marginRight;
+	[buttons.Library, buttons.Playlists, buttons.Artist_Bio, buttons.Lyrics, buttons.Visualization].forEach(function(button) {
+		if(button === buttons.Visualization && !properties.show_visualization) return;
+		var margins = main_panel_btns.buttons[button.name].margins;
+		tabs += margins[3] + button.w + margins[1];
+	});
+	var w = Math.min(right - cSearchBox.marginLeft, Math.max(titlePx(220), Math.min(titlePx(400), right - tabs - gap)));
+	return {w: w, x: Math.max(cSearchBox.marginLeft, Math.min(right - w, Math.max(tabs + gap, Math.round((ww - w) / 2))))};
+}
 var update_wallpaper = false;
 
 var ww = 0, wh = 0;
@@ -176,10 +242,10 @@ var caption_title_default = "No sound - Nothing played";
 var caption_title = caption_title_default;
 
 // Base geometry is captured once; every scale change starts from these values.
-var titleBarBases = [cSearchBoxMainLight, cSearchBoxCompact, cSearchBoxMainDark, cSearchBoxMini, btn].map(function (table) { return JSON.parse(JSON.stringify(table)); });
+var titleBarBases = [cSearchBoxMainLight, cSearchBoxCompact, cSearchBoxMainDark, cSearchBoxMini, cSearchBoxSlim, btn].map(function (table) { return JSON.parse(JSON.stringify(table)); });
 function titlePx(value) { return EoleScaling.scale(value); }
 function resetTitleBarMetrics() {
-    [cSearchBoxMainLight, cSearchBoxCompact, cSearchBoxMainDark, cSearchBoxMini, btn].forEach(function (table, index) {
+    [cSearchBoxMainLight, cSearchBoxCompact, cSearchBoxMainDark, cSearchBoxMini, cSearchBoxSlim, btn].forEach(function (table, index) {
         Object.keys(titleBarBases[index]).forEach(function (key) {
             var value = titleBarBases[index][key];
             table[key] = Array.isArray(value) ? value.map(titlePx) : titlePx(value);
@@ -264,6 +330,7 @@ function build_images() {
 	images.trackinfos_on = gdi.LoadSVG(`${theme_img_path}\\icons\\${colors.icons_folder}\\trackinfos_on.svg`,size24);	
 	images.trackinfos_on_bottom = gdi.LoadSVG(`${theme_img_path}\\icons\\${colors.icons_folder}\\trackinfos_on_bottom.svg`,size24);	
 	images.trackinfos_off = gdi.LoadSVG(`${theme_img_path}\\icons\\${colors.icons_folder}\\trackinfos_off.svg`,size24);	
+	["home", "drawer", "view", "menu", "nav_back", "nav_back_off", "nav_forward", "nav_forward_off"].forEach(function(icon) { images[icon + "_img"] = gdi.LoadSVG(`${theme_img_path}\\icons\\${colors.icons_folder}\\${icon}_icon.svg`, size24); });
 	images.lightswitch_img = gdi.LoadSVG(`${theme_img_path}\\icons\\${colors.icons_folder}\\lightswitch_icon.svg`,size24);
 	images.fullscreen_img = gdi.LoadSVG(`${theme_img_path}\\icons\\${colors.icons_folder}\\fullscreen_icon.svg`,size24);
 	size16 = EoleScaling.scale(16); 
@@ -361,6 +428,7 @@ function get_colors(){
 			colors.search_line = GetGrey(0,49);
 		}
 	}
+	window.NotifyOthers("eole_shell_dark", properties.darklayout);
 	build_images();
 }
 
@@ -587,7 +655,12 @@ function build_buttons(){
 			buttons.Settings.H_img = images.global_settings_img;
 			buttons.Settings.N_img = images.global_settings_img;			
 		}
+		if(slimOn()) buttons.Settings.H_img = buttons.Settings.N_img = images.menu_img;
 		buttons.Settings.D_img = buttons.Settings.H_img;
+		buttons.Home.N_img = buttons.Home.H_img = buttons.Home.D_img = images.home_img;
+		showNav();
+		buttons.Drawer.N_img = buttons.Drawer.H_img = buttons.Drawer.D_img = images.drawer_img;
+		buttons.View.N_img = buttons.View.H_img = buttons.View.D_img = images.view_img;
 
 		buttons.Close.N_img = images.close_icon;
 		buttons.Close.H_img = images.close_icon_hover;
@@ -614,22 +687,27 @@ function build_buttons(){
 		}
 		buttons = {
 			Library: new JSButton(btn.left_m+btn.margin*0, btn.top_m, btn.width, btn.height, "Library", "Library", "", function () {
+				window.NotifyOthers("eole_page_close", 0);
 				main_panel_state.setValue(0);
 				get_colors();g_searchbox.adapt_look_to_layout();
 			}, false,false,images.library_img,images.library_img,0, false, false, true,(compact_titlebar.isEqual(2)?titleFonts.plus1:titleFonts.normal)),
 			Playlists: new JSButton(btn.left_m+btn.width+btn.margin*1, btn.top_m, btn.width, btn.height, "Playlists", "Playlists", "", function () {
+				window.NotifyOthers("eole_page_close", 0);
 				main_panel_state.setValue(1);
 				get_colors();g_searchbox.adapt_look_to_layout();
 			}, false,false,images.playlist_img,images.playlist_img,1, false, false, true,(compact_titlebar.isEqual(2)?titleFonts.plus1:titleFonts.normal)),
 			Artist_Bio: new JSButton(btn.left_m+btn.width+btn.width+btn.margin*2, btn.top_m, btn.width, btn.height, "Now playing", "Now playing", "", function () {
+				window.NotifyOthers("eole_page_close", 0);
 				main_panel_state.setValue(2);
 				get_colors();g_searchbox.adapt_look_to_layout();
 			}, false,false,images.artist_bio_img,images.artist_bio_img,2, false, false, true,(compact_titlebar.isEqual(2)?titleFonts.plus1:titleFonts.normal)),
 			Visualization: new JSButton(btn.left_m+btn.width+btn.width+btn.width+btn.margin*3, btn.top_m, btn.width, btn.height, "Visualization", "Visualization", "", function () {
+				window.NotifyOthers("eole_page_close", 0);
 				main_panel_state.setValue(3);
 				get_colors();g_searchbox.adapt_look_to_layout();
 			}, false,false,images.visualization_img,images.visualization_img,3, false, false, true,(compact_titlebar.isEqual(2)?titleFonts.plus1:titleFonts.normal)),
 			Lyrics: new JSButton(btn.left_m+btn.width*4+btn.margin*4, btn.top_m, btn.width, btn.height, "Lyrics", "Lyrics", "", function () {
+				window.NotifyOthers("eole_page_close", 0);
 				main_panel_state.setValue(4);
 				get_colors();g_searchbox.adapt_look_to_layout();
 			}, false,false,images.lyrics_img,images.lyrics_img,4, false, false, true,(compact_titlebar.isEqual(2)?titleFonts.plus1:titleFonts.normal)),
@@ -665,12 +743,25 @@ function build_buttons(){
 				toggleSearch();
 				g_cursor.setCursor(IDC_ARROW,2);
 			}, false,false,images.search_toggle_img,images.search_toggle_img,-1, false, false, true),
+			Home: new JSButton(0, 0, titlePx(44), titlePx(50), "", "home", "Home", goHome, false, false, images.home_img, images.home_img, -1, false, false, false),
+			Back: new JSButton(0, 0, titlePx(36), titlePx(50), "", "back", "Back", function () { g_tooltip.Deactivate(); window.NotifyOthers("eole_nav", -1); }, false, false, images.nav_back_off_img, images.nav_back_off_img, -1, false, false, false),
+			Forward: new JSButton(0, 0, titlePx(36), titlePx(50), "", "forward", "Forward", function () { g_tooltip.Deactivate(); window.NotifyOthers("eole_nav", 1); }, false, false, images.nav_forward_off_img, images.nav_forward_off_img, -1, false, false, false),
+			Drawer: new JSButton(0, 0, titlePx(44), titlePx(50), "", "drawer", "Show library", function () {
+				g_tooltip.Deactivate();
+				drawer_state.setValue(2, false);
+				showDrawerButton();
+				window.NotifyOthers("eole_drawer", 2);
+			}, false, false, images.drawer_img, images.drawer_img, -1, false, false, false),
+			View: new JSButton(0, 0, titlePx(44), titlePx(50), "", "view", "View and sort", function () {
+				g_tooltip.Deactivate();
+				window.NotifyOthers("eole_view_button", ww - window_btns.getWidth(true));
+			}, false, false, images.view_img, images.view_img, -1, false, false, false),
 			Settings: new JSButton(titlePx(2), -titlePx(1), Settings_width, btn.height-titlePx(3), "Foobar", "Foobar", "Main menu", function () {
 				g_tooltip.Deactivate();
-				draw_main_menu(0, titlePx(28));
+				draw_main_menu(0, titlePx(slimOn() ? 46 : 28));
 			}, false,false,((compact_titlebar.isEqual(2) && layout_state.isEqual(0))?images.global_settings_big_img:images.global_settings_img),((compact_titlebar.isEqual(2) && layout_state.isEqual(0))?images.global_settings_big_img:images.global_settings_img),-1, false, false, false, titleFonts.normal),
 			Close: new JSButton(-titlePx(45), 0, titlePx(45), titlePx(29), "", "close", "", false, function () {
-				fb.Exit();
+				window.NotifyOthers("eole_close", 0); // ends the player, or hides it next to the clock
 			},false,images.close_icon,images.close_icon_hover,-1,false,RGB(232,17,35),true),
 			Max: new JSButton(-titlePx(90), 0, titlePx(45), titlePx(29), "", "max", "Maximize / Main player", false, function () {
 				if(maximizeMainWindow()) this.changeState(ButtonStates.normal);
@@ -700,6 +791,11 @@ function build_buttons(){
 
 		additional_btns = new JSButtonGroup("top-right", titlePx(11), btn.top_m, 'additional_btns', true);
 		additional_btns.addButtons([buttons.NowPlaying,buttons.ConfigLayout,buttons.RightSidebar,buttons.Fullscreen,buttons.Lightswitch,buttons.ShowSearch], [0,titlePx(9),0,0]);
+
+		slim_btns = new JSButtonGroup("top-left", titlePx(8), 0, 'slim_btns', true);
+		slim_btns.addButtons([buttons.Settings, buttons.Back, buttons.Forward, buttons.Home, buttons.Drawer], [0,0,0,0]);
+		slim_view = new JSButtonGroup("top-right", 0, 0, 'slim_view', true);
+		slim_view.addButtons([buttons.View], [0,titlePx(6),0,titlePx(6)]);
 
 		compact_btns = new JSButtonGroup("top-left", 0, -titlePx(1), 'compact_btns', true);
 		compact_btns.addButtons([buttons.Settings,buttons.NowPlaying,buttons.ConfigLayout,buttons.RightSidebar,buttons.Lightswitch,buttons.Fullscreen,buttons.ShowSearch], [0,0,0,0]);
@@ -843,8 +939,8 @@ function toggleLayoutMode(new_layout_state, main_window_state, resuming_from_max
 		minsize_disabling = setTimeout(function(){
 			clearTimeout(minsize_disabling);
 			minsize_disabling = false;
-			g_uihacks.setMinWidth(650);
-			g_uihacks.setMinHeight(300);
+			g_uihacks.setMinWidth(titlePx(340));
+			g_uihacks.setMinHeight(titlePx(320));
 			layout_transition = false;
 		}, 100);
 		adapt_buttons_to_layout();
@@ -902,7 +998,7 @@ function adapt_buttons_to_layout(){
 		}
 	} else {
 		main_panel_btns.hide = false;
-		if((!(properties.alwaysShowSearch && !compact_titlebar.isActive())) && g_searchbox.inputbox.text.length == 0) {
+		if((!searchPinned()) && g_searchbox.inputbox.text.length == 0) {
 			g_searchbox.toggleVisibility(false);
 		} else g_searchbox.toggleVisibility(true);
 
@@ -983,6 +1079,24 @@ function adapt_buttons_to_layout(){
 		if(properties.toUpperCase) main_panel_btns.toUpperCase(true);
 		if(!properties.showPanelBtnText) main_panel_btns.displayLabel(false);
 	}
+	buttons.Home.setVisibility(slimOn());
+	buttons.Drawer.setVisibility(drawerHidden());
+	showNav();
+	buttons.View.setVisibility(slimOn() && main_panel_state.isEqual(0) && viewUseful);
+	if(slimOn()) {
+		[buttons.Mini, buttons.Fullscreen, buttons.ConfigLayout, buttons.RightSidebar, buttons.Lightswitch, buttons.NowPlaying, buttons.ShowSearch].forEach(function(button) { button.setVisibility(false); });
+		buttons.Settings.displayLabel(false);
+		buttons.Settings.N_img = buttons.Settings.H_img = buttons.Settings.D_img = images.menu_img;
+		[buttons.Settings, buttons.Back, buttons.Forward, buttons.Home, buttons.Drawer, buttons.View].forEach(function(button) {
+			button.calculate_size = false;
+			button.w = titlePx(button === buttons.Back || button === buttons.Forward ? 36 : 44);
+			button.h = titlePx(50);
+			button.setPadding([0,0,0,0]);
+			button.imgXAdjust(0);
+		});
+	} else if(layout_state.isEqual(0) && btn_initialized) {
+		buttons.Settings.N_img = buttons.Settings.H_img = buttons.Settings.D_img = compact_titlebar.isEqual(2) ? images.global_settings_big_img : images.global_settings_img;
+	}
 	g_searchbox.adapt_look_to_layout();
 	if(!properties.show_visualization) buttons.Visualization.setVisibility(false);
 	g_panel.on_size_changed();
@@ -1019,7 +1133,12 @@ function drawAllButtons(gr) {
     });
     g_searchbox.on_size();
     set_main_btns_visibility();
-	if(compact_titlebar.isActive() && layout_state.isEqual(0)){
+	if(slimOn()) {
+		window_btns.draw(gr);
+		slim_btns.draw(gr);
+		slim_view.x = window_btns.getWidth();
+		slim_view.draw(gr);
+	} else if(compact_titlebar.isActive() && layout_state.isEqual(0)){
 		window_btns.draw(gr);
 		compact_btns.draw(gr);
 	} else {
@@ -1031,6 +1150,9 @@ function drawAllButtons(gr) {
 }
 
 function set_main_btns_visibility(){
+	showNav();
+	buttons.Drawer.setVisibility(drawerHidden());
+	buttons.View.setVisibility(slimOn() && main_panel_state.isEqual(0) && viewUseful);
 	if((compact_titlebar.isActive() && !g_searchbox.hide) || layout_state.isEqual(1)) {
 		buttons.Playlists.setVisibility(false);
 		buttons.Artist_Bio.setVisibility(false);
@@ -1094,7 +1216,12 @@ function on_size(w, h) {
 }
 function SetPseudoCaption(){
 	if(layout_state.isEqual(0)) {
-		if(!compact_titlebar.isActive()){
+		if(slimOn()) { // the widest free area moves the window
+			var pill = placePillSearch(), left = titlePx(8) + buttons.Settings.w + navWidth() + buttons.Home.w + (drawerHidden() ? buttons.Drawer.w : 0), after = pill.x + pill.w + titlePx(8);
+			var end = ww - window_btns.getWidth(true) - (buttons.View.isVisible() ? slim_view.getWidth(true) : 0);
+			if(pill.x - titlePx(8) - left >= end - after) g_uihacks.SetPseudoCaption(left, titlePx(6), pill.x - titlePx(8) - left, titlePx(42));
+			else g_uihacks.SetPseudoCaption(after, titlePx(6), end - after, titlePx(42));
+		} else if(!compact_titlebar.isActive()){
 			var topleft_btns_w = topleft_btns.getWidth();
 			g_uihacks.SetPseudoCaption(topleft_btns_w, titlePx(8), ww-titlePx(280), titlePx(28));
 		} else {
@@ -1112,10 +1239,13 @@ function SetPseudoCaption(){
 		g_uihacks.SetPseudoCaption(topleft_btns_w, titlePx(8), ww - window_btns_w - topleft_btns_w, titlePx(28));
 	}
 }
+var titleGlass = null; // what lies behind this bar, sent by the layout container
+setTimeout(function() { window.NotifyOthers("eole_title_glass_request", 0); }, 150);
 function on_paint(gr) {
 	gr.SetTextRenderingHint(globalProperties.TextRendering);
 
-	gr.FillSolidRect(0, 0, ww, wh, colors.normal_bg);
+	gr.FillSolidRect(0, 0, ww, wh, layout_state.isEqual(0) ? EoleColours.get("frame", properties.darklayout) : colors.normal_bg); // same as the frame around the panels
+	if(titleGlass && layout_state.isEqual(0)) gr.DrawImage(titleGlass, 0, 0, ww, wh, 0, 0, titleGlass.Width, titleGlass.Height);
     // BG wallpaper
     if(properties.showwallpaper && (typeof(g_wallpaperImg) == "undefined" || !g_wallpaperImg || update_wallpaper || g_wallpaperImg.Width !== ww || g_wallpaperImg.Height !== wh)) {
         g_wallpaperImg = setWallpaperImg(globalProperties.default_wallpaper, fb.GetNowPlaying());
@@ -1134,7 +1264,7 @@ function on_paint(gr) {
 		case (((properties.minimode_dark_theme && !properties.darklayout) || (!properties.minimode_dark_theme && properties.darklayout)) && layout_state.isEqual(1)):
 		break;
 		default:
-			gr.FillSolidRect(0, wh-1, ww, 2, colors.bottom_line);
+			if(!slimOn()) gr.FillSolidRect(0, wh-1, ww, 2, colors.bottom_line);
 		break;
 	}
     drawAllButtons(gr);
@@ -1145,7 +1275,7 @@ function on_paint(gr) {
 	}
 
 	if(layout_state.isEqual(0)){
-		g_searchbox.draw(gr, ww - g_searchbox.w - cSearchBox.marginRight, cSearchBox.marginTop);
+		g_searchbox.draw(gr, pillSearch() ? placePillSearch().x : ww - g_searchbox.w - cSearchBox.marginRight, cSearchBox.marginTop);
 	} else {
 		g_searchbox.draw(gr, cSearchBox.marginLeft, cSearchBox.marginTop);
 	}
@@ -1186,6 +1316,8 @@ function on_mouse_move(x,y,m){
 	main_panel_btns.on_mouse("move",x,y);
 	window_btns.on_mouse("move",x,y);
 	compact_btns.on_mouse("move",x,y);
+	slim_btns.on_mouse("move",x,y);
+	slim_view.on_mouse("move",x,y);
 	all_btns.on_mouse("move",x,y);
 }
 
@@ -1195,10 +1327,13 @@ function on_mouse_leave() {
 	main_panel_btns.on_mouse("leave");
 	window_btns.on_mouse("leave");
 	compact_btns.on_mouse("leave");
+	slim_btns.on_mouse("leave");
+	slim_view.on_mouse("leave");
 	all_btns.on_mouse("leave");
 }
 
 function on_mouse_lbtn_down(x,y){
+	window.NotifyOthers("eole_menu_close", 0);
     EoleDpiDiagnostics.clicked(x, y);
 	//if(g_cursor.x!=x || g_cursor.y!=y) on_mouse_move(x,y);
 	g_searchbox.on_mouse("lbtn_down", x, y);
@@ -1214,12 +1349,14 @@ function on_mouse_lbtn_dblclk(x, y) {
 	maximizeMainWindow();
 }
 function on_mouse_rbtn_down(x, y, mask) {
+	window.NotifyOthers("eole_menu_close", 0);
 	g_searchbox.on_mouse("rbtn_down", x, y);
 }
 function on_mouse_wheel(step, stepstrait, delta){
 	if(typeof(stepstrait) == "undefined" || typeof(delta) == "undefined") intern_step = step;
 	else intern_step = stepstrait/delta;
 	if(utils.IsKeyPressed(VK_CONTROL)) { // zoom all elements
+		EoleZoom(intern_step); return;
 		var zoomStep = 1;
 		var previous = globalProperties.fontAdjustement;
 		if(!timers.mouseWheel) {
@@ -1323,6 +1460,10 @@ function on_mouse_rbtn_up(x, y){
         _menu = undefined;
         return true;
 }
+function setSlimBar(enabled) {
+	properties.slimBar = enabled;
+	window.SetProperty("_DISPLAY: slim title bar", enabled);
+}
 function draw_settings_menu(x,y){
         var _menu = window.CreatePopupMenu();
 		var _menu3 = window.CreatePopupMenu();
@@ -1330,10 +1471,12 @@ function draw_settings_menu(x,y){
 		var _menu_button = window.CreatePopupMenu();
         var idx;
 
+		_menu.AppendMenuItem(MF_STRING, 1814, "Slim title bar");
 		_menu.AppendMenuItem(MF_STRING, 1811, "Normal title bar");
 		_menu.AppendMenuItem(MF_STRING, 1812, "Compact title bar - small");
 		_menu.AppendMenuItem(MF_STRING, 1813, "Compact title bar - big");		
-		_menu.CheckMenuRadioItem(1811, 1813, (parseInt(compact_titlebar.getValue())+1811));
+		var bar_item = properties.slimBar && compact_titlebar.isEqual(2) ? 1814 : parseInt(compact_titlebar.getValue())+1811;
+		_menu.CheckMenuRadioItem(bar_item, bar_item, bar_item);
 		
 		_menu.AppendMenuSeparator();
 		
@@ -1451,7 +1594,16 @@ function draw_settings_menu(x,y){
 				g_searchbox.on_size();
 				window.Repaint();
 				break;
+			case (idx == 1814):
+				setSlimBar(true);
+				btn_initialized = false;
+				compact_titlebar.setValue(2);
+				get_colors();
+				adapt_buttons_to_layout();
+				window.Repaint();
+				break;
 			case (idx == 1811):
+				setSlimBar(false);
 				btn_initialized = false;
 				compact_titlebar.setValue(0);
 				get_colors();
@@ -1459,6 +1611,7 @@ function draw_settings_menu(x,y){
 				window.Repaint();
 				break;
 			case (idx == 1812):
+				setSlimBar(false);
 				btn_initialized = false;
 				compact_titlebar.setValue(1);
 				get_colors();
@@ -1466,6 +1619,7 @@ function draw_settings_menu(x,y){
 				window.Repaint();
 				break;
 			case (idx == 1813):
+				setSlimBar(false);
 				btn_initialized = false;
 				compact_titlebar.setValue(2);
 				get_colors();
@@ -1651,9 +1805,31 @@ function draw_layout_menu(x,y){
 		basemenu.CheckMenuItem(4003, properties.visualization_dark_theme);
 	}
 
+	if(layout_state.isEqual(0)) {
+		var drawer_menu = window.CreatePopupMenu();
+		drawer_menu.AppendMenuItem(MF_STRING, 4902, "Full");
+		drawer_menu.AppendMenuItem(MF_STRING, 4901, "Covers only");
+		drawer_menu.AppendMenuItem(MF_STRING, 4900, "Hidden");
+		drawer_menu.CheckMenuRadioItem(4900, 4902, 4900 + drawer_state.value);
+		basemenu.AppendMenuSeparator();
+		drawer_menu.AppendTo(basemenu, MF_STRING, "Left drawer");
+		basemenu.AppendMenuItem(MF_STRING, 4903, "Search results while typing");
+		basemenu.CheckMenuItem(4903, properties.quickSearch);
+	}
+
     idx = basemenu.TrackPopupMenu(x, y, 0x0008);
 
     switch (true) {
+	case (idx >= 4900 && idx <= 4902):
+		drawer_state.setValue(idx - 4900);
+		break;
+	case (idx == 4903):
+		properties.quickSearch = !properties.quickSearch;
+		window.SetProperty("_DISPLAY: quick search results", properties.quickSearch);
+		g_searchbox.inputbox.autovalidation = properties.autosearch && !properties.quickSearch;
+		window.NotifyOthers("eole_page_close", 0);
+		g_searchbox.forgetQuery();
+		break;
 	case (idx == 202):
 		if(getNowPlayingState()==1) {
 			toggleTrackInfosState(false,1,true);
@@ -1854,7 +2030,11 @@ function draw_layout_menu(x,y){
     wallpaper_blur = undefined;
 	return true;
 }
-function draw_main_menu(x,y){
+// forced: carry out this command without showing the menu, for the Settings page.
+function tellPrefs() {
+	window.NotifyOthers("eole_prefs", JSON.stringify({bar: globalProperties.colorsControls, memory: globalProperties.mem_solicitation, follow: !!properties.darklayout_follow_cui, tags: !!globalProperties.use_ratings_file_tags, borders: !!globalProperties.enableResizableBorders}));
+}
+function draw_main_menu(x,y,forced){
 
     var basemenu = window.CreatePopupMenu();
     var contextman = fb.CreateContextMenuManager();
@@ -1876,6 +2056,24 @@ function draw_main_menu(x,y){
     var menuman5 = fb.CreateMainMenuManager();
     var menuman6 = fb.CreateMainMenuManager();
 
+	if(slimOn()) {
+		[[5801, "Playlists"], [5802, "Now playing"], [5804, "Lyrics"], [5803, "Visualization"]].forEach(function(view) {
+			if(view[0] == 5803 && !properties.show_visualization) return;
+			basemenu.AppendMenuItem(MF_STRING, view[0], view[1]);
+			basemenu.CheckMenuItem(view[0], main_panel_state.isEqual(view[0] - 5800));
+		});
+		basemenu.AppendMenuSeparator();
+		basemenu.AppendMenuItem(MF_STRING, 5815, "Settings");
+		basemenu.AppendMenuItem(MF_STRING, 5816, "Equalizer");
+		basemenu.AppendMenuItem(MF_STRING, 5810, "Dark theme");
+		basemenu.CheckMenuItem(5810, properties.darklayout);
+		basemenu.AppendMenuItem(MF_STRING, 5811, "Right sidebar");
+		basemenu.CheckMenuItem(5811, !!rightPanelView);
+		basemenu.AppendMenuItem(MF_STRING, 5813, "Compact player");
+		basemenu.AppendMenuItem(MF_STRING, 5814, "Fullscreen");
+		basemenu.CheckMenuItem(5814, !!g_uihacks.getFullscreenState());
+		basemenu.AppendMenuSeparator();
+	}
     child1.AppendTo(basemenu, MF_STRING, "File");
     child2.AppendTo(basemenu, MF_STRING, "Edit");
     child3.AppendTo(basemenu, MF_STRING, "View");
@@ -2022,7 +2220,12 @@ function draw_main_menu(x,y){
 	['Automatic (DPI)', '100%', '125%', '133%', '150%', '166%', '175%', '200%'].forEach(function (label, mode) {
 		scalingMenu.AppendMenuItem(MF_STRING, 4900 + mode, label);
 	});
-	scalingMenu.CheckMenuRadioItem(4900, 4907, 4900 + EoleScaling.getMode());
+	var scalingMode = EoleScaling.getMode();
+	if(scalingMode <= 7) scalingMenu.CheckMenuRadioItem(4900, 4907, 4900 + scalingMode);
+	else { // a size chosen with Ctrl + mouse wheel or in Settings is a percentage and not in the list
+		scalingMenu.AppendMenuItem(MF_STRING | MF_GRAYED, 4908, scalingMode + "%");
+		scalingMenu.CheckMenuItem(4908, true);
+	}
 	scalingMenu.AppendTo(skin_settings_menu, MF_STRING, 'Interface scaling');
 
 	colors_menu = window.CreatePopupMenu();
@@ -2147,7 +2350,7 @@ function draw_main_menu(x,y){
 	skin_settings_menu.AppendMenuSeparator();
 	skin_settings_menu.AppendMenuItem(MF_GRAYED, 0, "Eole v"+globalProperties.theme_version);
 
-	skin_settings_menu.AppendTo(basemenu, MF_STRING, "Skin settings");
+	if(!slimOn()) skin_settings_menu.AppendTo(basemenu, MF_STRING, "Skin settings"); // now on the Settings page
 
     menuman1.Init("file");
     menuman2.Init("edit");
@@ -2167,8 +2370,16 @@ function draw_main_menu(x,y){
     contextman.BuildMenu(child7, 2301, -1);
     idx = 0;
 
-    idx = basemenu.TrackPopupMenu(x, y);
+    idx = forced || basemenu.TrackPopupMenu(x, y);
 
+	if(idx >= 5800 && idx <= 5804) openView(idx - 5800);
+	else if(idx == 5810) Lightswitch(true, !properties.darklayout);
+	else if(idx == 5811) window.NotifyOthers("eole_right_panel", "toggle");
+	else if(idx == 5812) draw_layout_menu(titlePx(230), titlePx(46));
+	else if(idx == 5813) window.NotifyOthers("eole_compact", 1);
+	else if(idx == 5816) window.NotifyOthers("eole_equalizer", 1);
+	else if(idx == 5815) window.NotifyOthers("eole_settings", 1);
+	else if(idx == 5814) g_uihacks.toggleFullscreen();
     if (idx >= 4900 && idx <= 4907) { EoleScaling.setMode(idx - 4900); refreshTitleBarScale(); }
 
     switch (true) {
@@ -2530,6 +2741,7 @@ function on_key_down(vkey) {
 	switch (vkey) {
 	case VK_ESCAPE:
 		if(g_uihacks.getFullscreenState()) g_uihacks.toggleFullscreen();
+		else window.NotifyOthers("eole_escape", 0); // closes Settings, a pop-up, the lyrics or a page
 		break;
 	};
 }
@@ -2566,6 +2778,49 @@ function on_notify_data(name, info) {
 		case "coverCacheWidthMax":
 			globalProperties.coverCacheWidthMax = Number(info);
 			window.SetProperty("GLOBAL cover cache width max", globalProperties.coverCacheWidthMax);
+		break;
+		case "eole_search_clear":
+			g_searchbox.forgetQuery();
+		break;
+		case "eole_right_state":
+			rightPanelView = info;
+		break;
+		case "eole_set_dark":
+			if(properties.darklayout != !!info) Lightswitch(true, !!info);
+		break;
+		case "eole_prefs_request":
+			tellPrefs();
+		break;
+		case "eole_command": // from the Settings page
+			(function(id) { setTimeout(function() { draw_main_menu(0, 0, id); tellPrefs(); }, 1); })(Number(info));
+		break;
+		case "eole_caption":
+			SetPseudoCaption();
+		break;
+		case "eole_title_glass":
+			try { titleGlass = info && info.w > 0 ? gdi.CreateImageFromPixelData(new Uint8Array(info.data.buffer || info.data), info.w, info.h, "bgra32") : null; } catch(e) { titleGlass = null; console.log("Eole title bar: " + e); }
+			window.Repaint();
+		break;
+		case "eole_nav_state":
+			navState = String(info);
+			showNav();
+			window.Repaint();
+		break;
+		case "eole_view_use":
+			viewUseful = !!info;
+			set_main_btns_visibility();
+			SetPseudoCaption();
+			window.Repaint();
+		break;
+		case "eole_open_view":
+			openView(info);
+		break;
+		case "eole_shell_dark_request":
+			window.NotifyOthers("eole_shell_dark", properties.darklayout);
+		break;
+		case "drawer_state":
+			drawer_state.value = info;
+			showDrawerButton();
 		break;
 		case "history_previous":
 			g_searchbox.clearInputbox(false);
@@ -2814,11 +3069,11 @@ oSearch = function() {
         this.inputbox.right_margin = titlePx(2);
     };
 	this.on_size = function() {
-		if(layout_state.isEqual(0) && compact_titlebar.isActive()){
+		if(layout_state.isEqual(0) && compact_titlebar.isActive() && !slimOn()){
 			var btns_width = ((properties.showLightswitchBtn)?buttons.Lightswitch.w:0) + ((properties.showConfigLayoutBtn)?buttons.ConfigLayout.w:0) + ((properties.showRightSidebarBtn)?buttons.RightSidebar.w:0) + ((properties.showFullscreenBtn)?buttons.Fullscreen.w:0) + ((properties.showNowPlayingBtn)?buttons.NowPlaying.w:0);
 			this.setSize(ww - window_btns.getWidth() - buttons.Settings.w - titlePx(10) - btns_width, wh-cSearchBox.marginTop-cSearchBox.marginBottom, g_fsize);
 		} else if(layout_state.isEqual(0)){
-			this.setSize(Math.min(cSearchBox.width, ww-cSearchBox.marginRight-cSearchBox.marginLeft), wh-cSearchBox.marginTop-cSearchBox.marginBottom, g_fsize);
+			this.setSize(placePillSearch().w, wh-cSearchBox.marginTop-cSearchBox.marginBottom, g_fsize);
 		} else {
 			this.setSize(ww-cSearchBox.marginRight-cSearchBox.marginLeft, wh-cSearchBox.marginTop-cSearchBox.marginBottom, g_fsize);
 		}
@@ -2835,7 +3090,7 @@ oSearch = function() {
 			buttons.ShowSearch.setVisibility(false);
 		} else {
 			if(this.hide && !properties.alwaysShowSearch) g_cursor.setCursor(IDC_ARROW,1);
-			buttons.ShowSearch.setVisibility(true);
+			buttons.ShowSearch.setVisibility(!slimOn());
 			this.clearInputbox(true);
 		}
 		if(compact_titlebar.isActive())	g_panel.on_size_changed();
@@ -2850,6 +3105,9 @@ oSearch = function() {
 					cSearchBox[c] = cSearchBoxMini[c]
 		} else {
 			switch(true){
+				case (slimOn()):
+					for (var c in cSearchBoxSlim) cSearchBox[c] = cSearchBoxSlim[c];
+				break;
 				case (compact_titlebar.isActive()):
 					for (var c in cSearchBoxCompact)
 						if(cSearchBoxCompact.hasOwnProperty(c))
@@ -2882,14 +3140,37 @@ oSearch = function() {
 			this.inputbox.text = "";
 			this.inputbox.offset = 0;
 			this.reset_bt.state=ButtonStates.normal;
-			if(reset_filters) window.NotifyOthers("reset_filters",0);
+			if(reset_filters && !quickSearchOn()) window.NotifyOthers("reset_filters",0);
+			this.sendQuery();
         };
     };
+	this.lastQuery = "";
+	this.queryTimer = false;
+	// Sent shortly after the last key, so fast typing searches once.
+	this.sendQuery = function() {
+		if(!quickSearchOn() || this.inputbox.text === this.lastQuery) return;
+		this.lastQuery = this.inputbox.text;
+		clearTimeout(this.queryTimer);
+		this.queryTimer = setTimeout(function() { window.NotifyOthers("eole_search", g_searchbox.lastQuery); }, this.lastQuery ? 80 : 0);
+	};
+	// The results page was left; the text goes without searching again.
+	this.forgetQuery = function() {
+		clearTimeout(this.queryTimer);
+		this.lastQuery = this.inputbox.text = "";
+		this.inputbox.offset = this.inputbox.Cpos = this.inputbox.SelBegin = this.inputbox.SelEnd = 0;
+		this.repaint();
+	};
 
 	this.draw = function(gr, x, y) {
 		this.x = x;
 		this.y = y;
 		if(this.hide || !this.hasRoom()) return;
+		if(pillSearch() && this.h > titlePx(8)) {
+			var radius = Math.floor(this.h / 2) - 1, active = this.inputbox.edit || this.isHover;
+			gr.SetSmoothingMode(2);
+			gr.FillRoundRect(this.x, this.y, this.w, this.h, radius, radius, properties.darklayout ? GetGrey(255, active ? 44 : 28) : GetGrey(0, active ? 30 : 18));
+			gr.SetSmoothingMode(0);
+		}
 
 		/*if(this.isHoverHistory){
 			gr.DrawImage(this.images.search_history_hover_icon, this.x+this.w-Math.round(cSearchBox.paddingRight/2 + this.images.search_history_icon.Width/2), this.y+Math.round(this.h/2 - this.images.search_history_icon.Height/2), this.images.search_history_hover_icon.Width, this.images.search_history_hover_icon.Height, 0, 0, this.images.search_history_hover_icon.Width, this.images.search_history_hover_icon.Height,0,255);
@@ -2898,14 +3179,14 @@ oSearch = function() {
 		}*/
 		this.search_history_bt.draw(gr, this.x+this.w-Math.round(cSearchBox.paddingRight/2 + this.images.search_history_icon.Width/2), this.y+Math.round(this.h/2 - this.images.search_history_icon.Height/2)-titlePx(2), 255);
 
-        if(this.inputbox.text.length > 0 || (!(properties.alwaysShowSearch && !compact_titlebar.isActive()) && layout_state.isEqual(0))) {
+        if(this.inputbox.text.length > 0 || (!searchPinned() && layout_state.isEqual(0))) {
             this.reset_bt.draw(gr, this.x+cSearchBox.paddingLeft-this.images.search_icon.Width-titlePx(1), titleSearchIconY(this.y, cSearchBox.paddingTop-EoleScaling.scale(1), this.inputbox.h, this.reset_bt.h), 255);
         } else {
 			this.search_bt.draw(gr, this.x+cSearchBox.paddingLeft-this.images.search_icon.Width-titlePx(4), titleSearchIconY(this.y, cSearchBox.paddingTop, this.inputbox.h, this.search_bt.h), 255);
         };
 
 		this.inputbox.draw(gr, this.x+cSearchBox.paddingLeft, this.y+cSearchBox.paddingTop, 0, 0);
-		if(layout_state.isEqual(0)){
+		if(layout_state.isEqual(0) && !pillSearch()){
 			//gr.FillSolidRect(this.x, this.y-2, this.w, 1, colors.search_line); //top line
 			//gr.FillSolidRect(this.x, this.y+this.h - 1, this.w, 1, colors.search_line); //bottom line
 			//gr.FillSolidRect(this.x, this.y, 1, this.h-1, colors.search_line); //left line
@@ -2916,9 +3197,9 @@ oSearch = function() {
 		}
     };
 	this.resetSearch = function() {
-		if(fb.IsPlaying && this.inputbox.text.length > 0) showNowPlaying();
+		if(!quickSearchOn() && fb.IsPlaying && this.inputbox.text.length > 0) showNowPlaying();
 		this.clearInputbox(true);
-		if(!(properties.alwaysShowSearch && !compact_titlebar.isActive()) && layout_state.isEqual(0)) g_searchbox.toggleVisibility(false);
+		if(!searchPinned() && layout_state.isEqual(0)) g_searchbox.toggleVisibility(false);
 		g_searchbox.repaint();
 	}
     this.on_mouse = function(event, x, y, delta) {
@@ -2932,18 +3213,18 @@ oSearch = function() {
 					if(reset_btn_state!=ButtonStates.down && !search_history_btn_state) this.inputbox.check("down", x, y);
 					if(search_history_btn_state) draw_searchHistory_menu(this.x+this.w,this.h+this.y-1);
 				}
-				else if(!(properties.alwaysShowSearch && !compact_titlebar.isActive()) && this.inputbox.text.length == 0 && layout_state.isEqual(0) && !this.hide){
+				else if(!searchPinned() && this.inputbox.text.length == 0 && layout_state.isEqual(0) && !this.hide){
 					this.toggleVisibility(false);
 				} else {
 					this.on_focus(false);
 				}
                 break;
             case "lbtn_up":
-                if((this.inputbox.text.length > 0 || (!(properties.alwaysShowSearch && !compact_titlebar.isActive()) && layout_state.isEqual(0))) &&  !this.hide) {
+                if((this.inputbox.text.length > 0 || (!searchPinned() && layout_state.isEqual(0))) &&  !this.hide) {
                     if(this.reset_bt.checkstate("up", x, y) == ButtonStates.hover && !this.inputbox.drag) {
 						this.resetSearch();
                     };
-                } else if((properties.alwaysShowSearch && !compact_titlebar.isActive())) {
+                } else if(searchPinned()) {
 					if(this.search_bt.checkstate("up", x, y) == ButtonStates.hover && !this.inputbox.drag) {
 						this.inputbox.activate(x,y);
 						this.inputbox.repaint();
@@ -2965,7 +3246,7 @@ oSearch = function() {
 				if(!this.hide) this.inputbox.check("move", x, y);
 
 				this.search_history_bt.checkstate("move", x, y);
-                if((this.inputbox.text.length > 0 || (!(properties.alwaysShowSearch && !compact_titlebar.isActive()) && layout_state.isEqual(0))) && !this.hide) this.reset_bt.checkstate("move", x, y);
+                if((this.inputbox.text.length > 0 || (!searchPinned() && layout_state.isEqual(0))) && !this.hide) this.reset_bt.checkstate("move", x, y);
 				else this.search_bt.checkstate("move", x, y);
 
 				/*//if(x > this.x+this.w-cSearchBox.paddingRight && x<this.x+this.w && y>cSearchBox.marginTop && !this.hide) this.isHoverHistory = true;
@@ -2991,12 +3272,17 @@ oSearch = function() {
         switch(event) {
             case "down":
 				if(!this.hide) {
+					if(quickSearchOn() && this.inputbox.edit && this.inputbox.text.length > 0) {
+						if(vkey == VK_UP || vkey == VK_DOWN) { window.NotifyOthers("eole_search_move", vkey == VK_UP ? -1 : 1); break; }
+						if(vkey == VK_RETURN) break; // handled in on_char
+					}
 					switch (vkey) {
 							case VK_ESCAPE:
 								this.resetSearch();
 								break;
 							default:
 								this.inputbox.on_key_down(vkey);
+								this.sendQuery();
 								break;
 							}
 				}
@@ -3007,6 +3293,19 @@ oSearch = function() {
     this.on_char = function(code) {
 		if(this.hide) return;
 		if(!this.inputbox.isActive()) return;
+		if(quickSearchOn()) {
+			if(code == 13) {
+				if(this.inputbox.text.length > 0) {
+					window.NotifyOthers("eole_search_enter", 0);
+					g_searchHistory.add(this.inputbox.text);
+					g_searchHistory.writeSearchHistoryIni();
+				}
+			} else if(code != "") {
+				this.inputbox.on_char(code);
+				this.sendQuery();
+			}
+			return;
+		}
 		if(code==13) {
 			if(this.inputbox.text.length < 3)
 				return;
@@ -3027,22 +3326,23 @@ oSearch = function() {
 	}
 	this.on_focus = function(is_focused) {
 		this.inputbox.on_focus(is_focused);
-		if(!is_focused && (!properties.alwaysShowSearch || compact_titlebar.isActive()) && this.inputbox.text.length == 0 && layout_state.isEqual(0)){
+		if(!is_focused && !searchPinned() && this.inputbox.text.length == 0 && layout_state.isEqual(0)){
 			this.toggleVisibility(false);
 		}
-		if(is_focused && this.isHover && this.inputbox.edit && (!main_panel_state.isEqual(0) && !main_panel_state.isEqual(1)) && layout_state.isEqual(0)){
+		if(!quickSearchOn() && is_focused && this.isHover && this.inputbox.edit && (!main_panel_state.isEqual(0) && !main_panel_state.isEqual(1)) && layout_state.isEqual(0)){
 			main_panel_state.setValue(0);
 			get_colors();g_searchbox.adapt_look_to_layout();
 		}
 	};
 	this.on_init = function() {
-		this.inputbox = new oInputbox(this.w, this.h, "", "Search...", colors.search_txt , 0, 0, colors.selected_bg, g_launchSearch, "g_searchbox", undefined, "titleFonts.min1");
-        this.inputbox.autovalidation = properties.autosearch;
+		this.inputbox = new oInputbox(this.w, this.h, "", "Search artists, albums or songs", colors.search_txt , 0, 0, colors.selected_bg, g_launchSearch, "g_searchbox", undefined, "titleFonts.min1");
+        this.inputbox.autovalidation = properties.autosearch && !properties.quickSearch;
 		this.adapt_look_to_layout();
     };
 	this.on_init();
 };
 function g_launchSearch(play_results) {
+	if(quickSearchOn()) { g_searchbox.sendQuery(); return; }
 	var library_list = fb.GetLibraryItems();
 	var play_results = typeof play_results !== 'undefined' ? play_results : false;
 	if(g_searchbox.inputbox.text.length < 3)
@@ -3189,6 +3489,11 @@ function toggleBlurWallpaper(wallpaper_blur_state){
 }
 function on_init(){
     resetTitleBarMetrics();
+	// The slim bar replaces the old rows once; a later choice in the settings menu is kept.
+	if(properties.slimBar && !window.GetProperty("_DISPLAY slim bar introduced", false)) {
+		window.SetProperty("_DISPLAY slim bar introduced", true);
+		compact_titlebar.setValue(2);
+	}
 	if(!properties.show_visualization && main_panel_state.isEqual(3)) main_panel_state.setValue(0);
 	if(properties.Remember_previous_state && main_panel_state.isEqual(3)) {
 		main_panel_state.setValue(0);

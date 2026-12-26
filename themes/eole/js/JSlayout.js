@@ -3,6 +3,15 @@ var EoleLayout = {
     controlsHeight: function (s) {
         return s.layout_state === 0 ? !s.mini_controlbar ? 72 : s.showtrackinfo_big ? 54 : 47 : s.showtrackinfo_small ? 51 : 43;
     },
+    // Rounded panels with a gap between them: drawer, main view and right panel.
+    frame: function (w, h, top, controls, s) {
+        var g = s.gap, height = Math.max(0, h - top - controls - g - (s.nav_px || 0)), left = s.drawer_px ? g + s.drawer_px + g : g, right = s.right_px ? s.right_px + g : 0;
+        return {
+            drawer: { x: g, y: top, w: s.drawer_px, h: height },
+            main: { x: left, y: top, w: Math.max(0, w - left - right - g), h: height },
+            right: { x: w - g - s.right_px, y: top, w: s.right_px, h: height }
+        };
+    },
     calculate: function (kind, w, h, s, playlistHeaderHeight, titleBarHeight, controlsHeight) {
         var panels = {};
         function place(name, visible, x, y, width, height) {
@@ -13,16 +22,34 @@ var EoleLayout = {
         var side = [s.nowplayinglib_state, s.nowplayingplaylist_state, s.nowplayingbio_state, s.nowplayingvisu_state, s.nowplayinglyrics_state];
         var infos = [s.trackinfoslib_state, s.trackinfosplaylist_state, s.trackinfosbio_state, s.trackinfosvisu_state, s.trackinfoslyrics_state];
         if (kind === 'root') {
+            h -= s.edge_px || 0;
             var top = !s.compacttitlebar || !full ? 64 : s.compacttitlebar === 1 ? 36 : 50;
             if (typeof titleBarHeight === 'number') top = titleBarHeight;
             var controls = typeof controlsHeight === 'number' ? controlsHeight : EoleLayout.controlsHeight(s);
-            var width = full ? Math.min(s.rightplaylist_width, w) : w;
+            var drawer = full && s.drawer_px || 0, open = full && s.page_open;
+            var width = full ? Math.min(s.rightplaylist_width, w - drawer) : w;
             var infoHeight = infos[view] === 0 ? 0 : Math.min(Math.floor(h / 2), s.trackinfostext_state ? width + 41 : width);
             var body = h - top - controls;
+            if (full && s.full_lyrics) { // nothing but the lyrics, drawn by the container, and the player bar
+                ['top_bar', 'library', 'playlists', 'artist_info', 'visualization', 'lyrics', 'now_playing', 'track_infos'].forEach(function (name) { place(name, false, 0, 0, 0, 0); });
+                place('controls', true, 0, h - controls, w, controls);
+                return panels;
+            }
+            if (full && s.gap) {
+                var main = EoleLayout.frame(w, h, top, controls, s).main, inset = Math.min(Math.ceil(s.gap / 2), Math.floor(Math.min(main.w, main.h) / 2));
+                place('top_bar', true, 0, 0, w, top);
+                place('controls', true, 0, h - controls, w, controls);
+                ['library', 'playlists', 'artist_info', 'visualization', 'lyrics'].forEach(function (name, i) {
+                    place(name, view === i && !open && name !== 'lyrics', main.x + inset, main.y + inset, main.w - 2 * inset, main.h - 2 * inset);
+                });
+                place('now_playing', false, 0, top, 0, 0);
+                place('track_infos', false, 0, top, 0, 0);
+                return panels;
+            }
             place('top_bar', true, 0, 0, w, top);
             place('controls', true, 0, h - controls, w, controls);
             ['library', 'playlists', 'artist_info', 'visualization', 'lyrics'].forEach(function (name, i) {
-                place(name, full && view === i, 0, top, side[i] ? w - width : w, body);
+                place(name, full && view === i && !open, drawer, top, (side[i] ? w - width : w) - drawer, body);
             });
             if (full && infos[view] > 0 && s.trackinfostext_state && s.sidebar_cover_metrics) {
                 var metrics = s.sidebar_cover_metrics;
@@ -45,8 +72,8 @@ var EoleLayout = {
             place('WSHlibrary_tree', filter && s.librarytree, 0, 0, left, h);
             place('graphic_browser', true, left, 0, w - left, h);
         } else if (kind === 'playlists') {
-            var manager = Math.min(s.playlistpanel_width, Math.max(0, w - 1));
-            place('playlist_manager', true, 0, 0, manager, h);
+            var manager = s.layout_state === 0 ? 0 : Math.min(s.playlistpanel_width, Math.max(0, w - 1));
+            place('playlist_manager', manager > 0, 0, 0, manager, h);
             place('playlist_panel', true, manager, 0, w - manager, h);
         } else if (kind === 'playlist_panel') {
             var state = s.filters_panel_state;
@@ -93,6 +120,17 @@ if (typeof module !== 'undefined') module.exports = EoleLayout;
 
 if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
     include(fb.ProfilePath + 'themes\\eole\\js\\JSdpi_diagnostics.js');
+    var shell = null;
+    if (eoleContainer === 'root') {
+        try { include(fb.ProfilePath + 'themes\\eole\\js\\JSvisuals.js'); } catch(e) { console.log('Eole visuals: ' + e); }
+        include(fb.ProfilePath + 'themes\\eole\\js\\JSdrawer.js');
+        shell = new EoleShell(function () { updateLayout(); });
+        // The drawer replaces the old column on the left; it can be shown again afterwards.
+        if (!window.GetProperty('DRAWER introduced', false)) {
+            window.SetProperty('DRAWER introduced', true);
+            libraryfilter_state.setValue(0, false);
+        }
+    }
     // Only this container owns the horizontal Filters/Playlist boundary.
     var sidebarCoverMetrics = null, firstRootPaint = eoleContainer === 'root';
     var playlistSplitter = eoleContainer === 'playlist_panel' ? {
@@ -100,7 +138,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         preset: window.GetProperty('PLAYLIST: Filter height preset', -1),
         y: 0, size: 0, drag: null
     } : null;
-    var sideSplitter = null;
+    var sideSplitter = null, childrenMoved = 0, placed = {};
     function finishSideResize() {
         if (!sideSplitter) return;
         var setting = sideSplitter.setting, value = setting.value;
@@ -135,7 +173,9 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
             boundary = right ? window.Width - visible - 1 : visible;
             var repaintLeft = Math.max(0, Math.min(previous, boundary));
             var repaintWidth = Math.min(window.Width - repaintLeft, Math.abs(boundary - previous) + 1);
-            if (repaintWidth > 0 && window.Height > 0) window.RepaintRect(repaintLeft, 0, repaintWidth, window.Height);
+            // An open page is drawn here, not by a child panel, so all of it moves with the border.
+            if (shell) window.Repaint();
+            else if (repaintWidth > 0 && window.Height > 0) window.RepaintRect(repaintLeft, 0, repaintWidth, window.Height);
             window.NotifyOthers("side_panels_resized", null);
         }
     }
@@ -145,12 +185,32 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         if (playlistSplitter && playlistSplitter.preset === s.filters_panel_state)
             s.filters_panel_ratio = playlistSplitter.ratio;
         if (sidebarCoverMetrics) s.sidebar_cover_metrics = sidebarCoverMetrics;
+        if (shell) {
+            s.full_lyrics = s.layout_state === 0 && (shell.fullLyrics() || shell.compactOn());
+            s.edge_px = s.layout_state === 0 && shell.filled() ? EoleScaling.scale(4) : 0; // room for the mouse to take the lower edge
+            s.nav_px = s.layout_state === 0 && !s.full_lyrics ? shell.navHeight() : 0;
+            s.drawer_px = s.full_lyrics ? 0 : shell.width(window.Width);
+            s.page_open = shell.sheetOpen() || shell.pageOpen() || shell.modalOpen(); // both need the space of the main view
+            s.right_px = s.full_lyrics ? 0 : shell.rightWidth(window.Width);
+            s.gap = s.layout_state === 0 && !s.full_lyrics ? EoleScaling.scale(8) : 0;
+        }
         return s;
     }
     function updateLayout(dragging) {
         var state = layoutState();
         var top = !state.compacttitlebar || state.layout_state !== 0 ? 64 : state.compacttitlebar === 1 ? 36 : 50;
-        var plan = EoleLayout.calculate(eoleContainer, window.Width, window.Height, state, EoleScaling.scale(40), EoleScaling.scale(top), EoleScaling.scale(EoleLayout.controlsHeight(state)));
+        var live = null;
+        if (state.full_lyrics) { top = 0; live = state; }
+        else if (shell && state.layout_state === 0) { // child panels wait for the end of a slide
+            live = Object.assign({}, state);
+            state.drawer_px = shell.width(window.Width, true);
+            state.right_px = shell.rightWidth(window.Width, true);
+        }
+        var alone = shell && state.layout_state === 0 && shell.compactOn(); // the compact player draws its own buttons
+        var bar = alone ? 0 : EoleScaling.scale(EoleLayout.controlsHeight(state));
+        var plan = EoleLayout.calculate(eoleContainer, window.Width, window.Height, state, EoleScaling.scale(40), EoleScaling.scale(top), bar);
+        if (shell) shell.barTop = state.layout_state === 0 ? window.Height - (state.edge_px || 0) - bar : 0;
+        if (alone) Object.keys(plan).forEach(function (name) { plan[name].visible = false; });
         var previousSplitY = playlistSplitter ? playlistSplitter.y : 0;
         if (playlistSplitter) {
             if (dragging && plan.filters.rect[3] === playlistSplitter.y) return;
@@ -158,32 +218,47 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
             playlistSplitter.size = state.layout_state === 0 && state.main_panel_state === 1 && state.filters_panel_state > 0 && state.filters_panel_state < 5 ? Math.min(window.Height, EoleScaling.scale(7)) : 0;
             if (!playlistSplitter.size) playlistSplitter.drag = null;
         }
+        if (shell) {
+            shell.place(state.layout_state === 0 ? EoleLayout.frame(window.Width, window.Height - state.edge_px, EoleScaling.scale(top), bar, live) : null, state.main_panel_state);
+        }
+        // While zooming this panel redraws on every step; the child panels, which are slower, follow a few times a second.
+        if (shell && shell.zooming()) {
+            if (Date.now() - childrenMoved < 150) { window.Repaint(true); return; }
+            childrenMoved = Date.now();
+        }
         Object.keys(plan).forEach(function (name) {
-            var child, p = plan[name];
+            var child, p = plan[name], last = placed[name], key = p.rect.join();
+            // Only what changed: hidden panels are left alone until they are shown.
+            if (last && last.visible === p.visible && (!p.visible || last.key === key)) return;
             // columnsUI_eole_x64.fcl has no visualization child, only the _visualization layout does.
             try { child = window.GetPanel(name); } catch (e) { if (name !== 'visualization') throw e; return; }
-            child.ShowCaption = false;
-            child.Locked = true;
+            if (!last) {
+                child.ShowCaption = false;
+                child.Locked = true;
+            }
             if (dragging && sideSplitter && (!p.visible || eoleContainer === 'root' && (name === 'top_bar' || name === 'controls'))) return;
-            child.Move(p.rect[0], p.rect[1], p.rect[2], p.rect[3]);
-            child.Show(p.visible);
+            if (!last || p.visible) child.Move(p.rect[0], p.rect[1], p.rect[2], p.rect[3]);
+            if (!last || last.visible !== p.visible) child.Show(p.visible);
+            placed[name] = { visible: p.visible, key: p.visible || !last ? key : last.key };
         });
         if (dragging && playlistSplitter) {
             var repaintTop = Math.min(previousSplitY, playlistSplitter.y);
             var repaintHeight = Math.min(window.Height - repaintTop, Math.abs(playlistSplitter.y - previousSplitY) + EoleScaling.scale(40));
             if (repaintHeight > 0 && window.Width > 0) window.RepaintRect(0, repaintTop, window.Width, repaintHeight);
             window.NotifyOthers('playlist_filters_resized', null);
-        } else if (!dragging || !sideSplitter) window.Repaint();
+        } else if (!dragging || !sideSplitter) window.Repaint(!!shell); // at once, or the picture trails behind the window edge
     }
     function overPlaylistSplitter(x, y) {
         return playlistSplitter && playlistSplitter.size > 0 && x >= 0 && x < window.Width &&
             y >= playlistSplitter.y && y < playlistSplitter.y + playlistSplitter.size;
     }
     function on_mouse_lbtn_down(x, y) {
+        if (shell) { shell.down(x, y); return; }
         if (overPlaylistSplitter(x, y) && globalProperties.enableResizableBorders)
             playlistSplitter.drag = { offset: y - playlistSplitter.y, moved: false };
     }
     function on_mouse_move(x, y, mask) {
+        if (shell) { if (mask === 0) shell.stopDrag(); shell.move(x, y); return; }
         if (!playlistSplitter) return;
         if (playlistSplitter.drag) {
             if (!(mask & 1)) { on_mouse_lbtn_up(x, y); return; }
@@ -196,6 +271,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         window.SetCursor(globalProperties.enableResizableBorders && (playlistSplitter.drag || overPlaylistSplitter(x, y)) ? IDC_SIZENS : IDC_ARROW);
     }
     function on_mouse_lbtn_up(x, y) {
+        if (shell) { shell.up(x, y); return; }
         if (!playlistSplitter || !playlistSplitter.drag) return;
         var moved = playlistSplitter.drag.moved;
         playlistSplitter.drag = null;
@@ -211,10 +287,34 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         }
         window.SetCursor(globalProperties.enableResizableBorders && overPlaylistSplitter(x, y) ? IDC_SIZENS : IDC_ARROW);
     }
+    if (shell) {
+        on_mouse_lbtn_dblclk = function (x, y) { shell.dblclk(x, y); };
+        on_mouse_rbtn_up = function (x, y) { return shell.menu(x, y); };
+        on_mouse_wheel = function (step) { shell.wheel(step); };
+        on_key_down = function (key) { if (shell.key(key)) return; if (key === 27) shell.escape(); else if ((key === 37 || key === 39) && utils.IsKeyPressed(18)) shell.notify("eole_nav", key - 38); else if (key === 70 && utils.IsKeyPressed(17)) shell.find(); };
+        on_char = function (code) { shell.typed(code); };
+        on_playlists_changed = function () { shell.playlistsChanged(); };
+        on_playlist_items_added = on_playlist_items_removed = on_playlist_items_reordered = function () { shell.itemsChanged(); };
+        on_library_items_added = on_library_items_removed = on_library_items_changed = function () { shell.libraryChanged(); };
+        on_playback_new_track = function () { shell.playbackChanged(true); };
+        on_playback_starting = function (cmd) { shell.starting(cmd); };
+        on_playback_stop = function (reason) { shell.playbackChanged(false, reason); };
+        on_playback_queue_changed = on_playback_order_changed = function () { shell.queueChanged(); };
+        on_playback_seek = function () { shell.lyricsTick(); };
+        on_volume_change = function () { if (shell.compactOn()) window.Repaint(); };
+        on_playback_pause = function () { if (shell.compactOn()) window.Repaint(); };
+        on_http_request_done = function (id, success, text, status) { shell.httpDone(id, success, text, status); };
+        on_download_file_done = function (path, success, why) { shell.downloadDone(path, success, why); };
+        on_metadb_changed = function () { shell.infoChanged(); };
+        on_font_changed = function () { shell.fontChanged(); };
+        on_run_cmd_async_done = function (id, success, code, out, err) { shell.runDone(id, success, code, out, err); };
+    }
     function on_mouse_leave() {
+        if (shell) { shell.leave(); return; }
         if (playlistSplitter && !playlistSplitter.drag) window.SetCursor(IDC_ARROW);
     }
     function on_focus(focused) {
+        if (shell) { if (!focused) { shell.stopDrag(); shell.lostFocus(); finishSideResize(); } return; }
         if (!focused) { on_mouse_lbtn_up(-1, -1); finishSideResize(); }
     }
     function on_size() {
@@ -223,6 +323,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         EoleDpiDiagnostics.sized();
     }
     function on_notify_data(name, info) {
+        if (shell && shell.notify(name, info)) return;
         if (name === 'side_panel_splitter') { resizeSide(info); return; }
         if (name === 'enableResizableBorders') {
             globalProperties.enableResizableBorders = info;
@@ -269,6 +370,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
             return;
         }
         if (EoleScaling.onNotify(name, info)) {
+            if (shell) shell.scaleChanged();
             finishSideResize();
             if (eoleContainer === 'playlist' || eoleContainer === 'root' || playlistSplitter) updateLayout();
             return;
@@ -281,9 +383,11 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         if (playlistSplitter && (name === 'main_panel_state' || name === 'layout_state')) on_mouse_lbtn_up(-1, -1);
         if (state) finishSideResize();
         if (state) state.value = info;
+        if (shell && (name === 'main_panel_state' || name === 'layout_state')) shell.notify('eole_page_close', 0);
         if (state || name === 'eole_layout_changed') updateLayout();
     }
     function on_paint(gr) {
+        if (shell) shell.paint(gr);
         if (firstRootPaint) {
             firstRootPaint = false;
             if (!sidebarCoverMetrics) window.NotifyOthers("sidebar_cover_metrics_request", null);

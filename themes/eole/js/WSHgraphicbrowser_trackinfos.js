@@ -14,6 +14,7 @@ function updateBrowserFonts() {
     });
     browserFontSize = Math.max(1, g_fsize * ratio);
     browserDateFont = gdi.Font('Segoe UI', browserFontSize, 2);
+    if (browserFonts.plus2) browserFonts.modernTitle = gdi.Font(browserFonts.plus2.Name, browserFonts.plus2.Size, 1);
     browserEmptyText = {};
 }
 function invalidateBrowserText() {
@@ -30,6 +31,11 @@ function invalidateBrowserText() {
     g_showlist.onFontChanged();
     g_filterbox.onFontChanged();
 }
+// Modern style: rounded covers, bold album title, year and artist below, highlighted card on hover.
+function isListView() { return properties.listView && !properties.circleMode && !properties.CoverGridNoText; }
+function isModernGrid() { return properties.modernGrid && !isListView() && !properties.circleMode && !properties.CoverGridNoText; }
+function hasRoundCovers() { return isModernGrid() || isListView(); }
+function modernRadius(size) { return Math.max(1, Math.min(EoleScaling.scale(8), Math.floor(size / 4))); }
 // Panel-local logical geometry; fonts and mouse coordinates are already physical.
 function browserImage(image) { return EoleScaling.getFactor() === 1 ? image : image.Resize(Math.max(1, EoleScaling.scale(image.Width)), Math.max(1, EoleScaling.scale(image.Height)), 2); }
 var browserScrollBase = Object.assign({}, cScrollBar);
@@ -37,7 +43,12 @@ var browserScroll = Object.assign({}, cScrollBar);
 function browserGrid(width, logicalCover, logicalMargin, dense, fontSize) {
     var w = Math.max(1, width), size = Math.max(1, EoleScaling.scale(logicalCover));
     var columns, margin, cell, row;
-    if (dense) {
+    if (isListView()) { // one full-width row per album
+        size = Math.min(EoleScaling.scale(44), w); columns = 1;
+        margin = Math.min(EoleScaling.scale(16), Math.floor((w - 1) / 2));
+        cell = Math.max(1, w - 2 * margin);
+        row = Math.max(EoleScaling.scale(60), Math.round(fontSize * 3.4) + EoleScaling.scale(10));
+    } else if (dense) {
         columns = Math.max(1, Math.ceil(w / size));
         size = Math.max(1, size - Math.round((columns * size - w) / columns));
         margin = 0; cell = row = size;
@@ -48,7 +59,7 @@ function browserGrid(width, logicalCover, logicalMargin, dense, fontSize) {
         while (columns > 1 && w - columns * size < margin * (columns + 1)) columns--;
         margin = Math.round((w - size * columns) / (columns + 1));
         cell = size + margin; margin = Math.round(margin / 2);
-        row = fontSize * 2 + size + EoleScaling.scale(30);
+        row = fontSize * 2 + size + EoleScaling.scale(isModernGrid() ? 46 : 30);
     }
     return {coverRealWith:size,totalColumns:columns,marginLR:margin,thumbnailWidth:cell,rowHeight:row};
 }
@@ -201,6 +212,9 @@ var properties = {
 	circleMode: window.GetProperty("COVER Circle artwork", false),
 	CoverGridNoText : window.GetProperty("COVER no padding, no texts", false),
 	centerText: window.GetProperty("COVER Center text", true),
+	modernGrid: window.GetProperty("COVER Modern style", true),
+	listView: window.GetProperty("COVER List view", false),
+	listColumns: window.GetProperty("COVER List columns", "artist,genre,year,added,tracks,length"),
 	animateShowNowPlaying: window.GetProperty("COVER animate on show now playing", false),
     DragToPlaylist: window.GetProperty("MAINPANEL Enable dragging to a playlist", true),
     showscrollbar: window.GetProperty("MAINPANEL Scrollbar - Visible", true),
@@ -268,6 +282,7 @@ var properties = {
     followActivePlaylist: window.GetProperty("MAINPANEL Follow active playlist", true),
 	enableAutoSwitchPlaylistMode: window.GetProperty("MAINPANEL Automatically change displayed playlist", false),
 	showTotalTime: window.GetProperty("_DISPLAY: Total time", true),
+	showHeaderText: window.GetProperty("_DISPLAY: Header title and totals", false),
 	fullPlaylistHistory:false,
 	marginLR: window.GetProperty("COVER Side margin min", 12),
 	showlistWidthMax:1300,
@@ -290,6 +305,18 @@ var properties = {
 	groupCustomSecondRow: window.GetProperty("MAINPANEL Library Custom Group Second Row", false),
 	groupCustomSecondRowTF: window.GetProperty("MAINPANEL Library Custom Group Second Row TitleFormat", ""),
 	//disableGroupHeader: window.GetProperty("MAINPANEL Library Group Header Disable", false),
+}
+// List view is the default; a view chosen later is kept.
+if(!window.GetProperty("_DISPLAY list view introduced", false)) {
+	window.SetProperty("_DISPLAY list view introduced", true);
+	window.SetProperty("COVER List view", properties.listView = true);
+	window.SetProperty("COVER Circle artwork", properties.circleMode = false);
+	window.SetProperty("COVER no padding, no texts", properties.CoverGridNoText = false);
+}
+// The strip above the albums is hidden once; Settings > Header bar > Show brings it back.
+if(!window.GetProperty("_DISPLAY header bar retired", false)) {
+	window.SetProperty("_DISPLAY header bar retired", true);
+	window.SetProperty("MAINPANEL Show Header Bar", properties.showheaderbar = false);
 }
 properties.show2linesCustomTag_tf = fb.TitleFormat(properties.show2linesCustomTag);
 properties.smooth_scroll_value = properties.smooth_scroll_value < 0 ? 0 : properties.smooth_scroll_value > 0.9 ? 0.9 : properties.smooth_scroll_value;
@@ -2432,7 +2459,7 @@ oShowList = function(parentPanelName) {
                 if(slh > 0) {
 					// draw Album Selected Arrow
                     var arrowItemIdx = (this.drawn_idx % brw.totalColumns) + 1;
-                    var arrow_x = brw.marginLR + (arrowItemIdx * brw.thumbnailWidth) - Math.round((brw.thumbnailWidth) / 2) - 13;
+                    var arrow_x = isListView() ? brw.getListColumns().cover + Math.round(brw.coverRealWith / 2) - 13 : brw.marginLR + (arrowItemIdx * brw.thumbnailWidth) - Math.round((brw.thumbnailWidth) / 2) - 13;
                     var arrow_y = this.y - 4;
                     var arrow_offsetY = Math.floor((this.delta_ / (this.delta*brw.rowHeight)) * 19);
                     if(arrow_offsetY > 16) arrow_offsetY = 17;
@@ -2764,7 +2791,29 @@ oHeaderBar = function(name) {
 		this.grid_mode_on_hover.ReleaseGraphics(gb);
         this.grid_mode_on_hover = this.grid_mode_on_hover;
 
+		this.grid_mode_list = gdi.CreateImage(EoleScaling.scale(23), EoleScaling.scale(23));
+		gb = this.grid_mode_list.GetGraphics();
+			for(var line = 0; line < 3; line++) {
+				gb.FillSolidRect(EoleScaling.scale(6), EoleScaling.scale(7+line*4), EoleScaling.scale(2), EoleScaling.scale(1), colors.faded_txt);
+				gb.FillSolidRect(EoleScaling.scale(10), EoleScaling.scale(7+line*4), EoleScaling.scale(8), EoleScaling.scale(1), colors.faded_txt);
+			}
+		this.grid_mode_list.ReleaseGraphics(gb);
+
+		this.grid_mode_list_hover = gdi.CreateImage(EoleScaling.scale(23), EoleScaling.scale(23));
+		gb = this.grid_mode_list_hover.GetGraphics();
+			gb.SetSmoothingMode(2);
+			gb.FillEllipse(0,0,EoleScaling.scale(23), EoleScaling.scale(23),colors.headerbar_settings_bghv);
+			gb.SetSmoothingMode(0);
+			for(var line = 0; line < 3; line++) {
+				gb.FillSolidRect(EoleScaling.scale(6), EoleScaling.scale(7+line*4), EoleScaling.scale(2), EoleScaling.scale(1), colors.normal_txt);
+				gb.FillSolidRect(EoleScaling.scale(10), EoleScaling.scale(7+line*4), EoleScaling.scale(8), EoleScaling.scale(1), colors.normal_txt);
+			}
+		this.grid_mode_list_hover.ReleaseGraphics(gb);
+
 		if(typeof(this.GridModeButton) == "undefined") {
+			if(isListView())
+				this.GridModeButton = new button(this.grid_mode_list, this.grid_mode_list_hover, this.grid_mode_list,"gridmode","Display mode");
+			else
 			if(properties.CoverGridNoText)
 				this.GridModeButton = new button(this.grid_mode_on, this.grid_mode_on_hover, this.grid_mode_on,"gridmode","Display mode");
 			else if(properties.circleMode)
@@ -2772,7 +2821,11 @@ oHeaderBar = function(name) {
 			else
 				this.GridModeButton = new button(this.grid_mode_off, this.grid_mode_off_hover, this.grid_mode_off,"gridmode","Display mode");
 		} else {
-			if(properties.CoverGridNoText){
+			if(isListView()){
+				this.GridModeButton.img[0] = this.grid_mode_list;
+				this.GridModeButton.img[1] = this.grid_mode_list_hover;
+				this.GridModeButton.img[2] = this.grid_mode_list;
+			} else if(properties.CoverGridNoText){
 				this.GridModeButton.img[0] = this.grid_mode_on;
 				this.GridModeButton.img[1] = this.grid_mode_on_hover;
 				this.GridModeButton.img[2] = this.grid_mode_on;
@@ -2944,7 +2997,8 @@ oHeaderBar = function(name) {
 				this.mainTxt='Loading ...';
 				this.itemsTxt='';
 		}
-		g_filterbox.inputbox.empty_text = ''+this.mainTxt+'';
+		if(!properties.showHeaderText) this.mainTxt = this.itemsTxt = this.timeTxt = '';
+		g_filterbox.inputbox.empty_text = properties.showHeaderText ? ''+this.mainTxt+'' : 'Filter';
 		this.RightTextLength = -1;
 		this.mainTxtLength = -1;
 		update_headerbar = false;
@@ -2964,11 +3018,13 @@ oHeaderBar = function(name) {
 				if(!this.FullLibraryButton.hide && this.FullLibraryButton.state == ButtonStates.hover) {
 					window.RepaintRect(this.x,this.y,this.w,this.h);
 					//g_history.restoreLastElem();
+					EolePop.start(this.FullLibraryButton);
 					g_history.fullLibrary();
 					window.NotifyOthers("history_previous",true);
 				}
 				if(properties.showGridModeButton && this.GridModeButton.state == ButtonStates.hover) {
 					brw.switch_display_mode();
+					EolePop.start(this.GridModeButton);
 				}
 				if(!this.hide_filters_bt.hide && this.hide_filters_bt.checkstate("hover", x, y)){
 					this.hide_filters_bt.checkstate("up", -1, -1);
@@ -3211,6 +3267,13 @@ oHeaderBar = function(name) {
 		if (typeof x == "undefined") x=this.MarginLeft-7;
 		if (typeof y == "undefined") y=this.padding_top+28;
 
+		var view = properties.listView ? 5701 : properties.CoverGridNoText ? 5703 : properties.circleMode ? 5702 : 5700;
+		["Covers", "List", "Round covers", "Cover wall"].forEach(function(label, i) { basemenu.AppendMenuItem(MF_STRING, 5700 + i, label); });
+		basemenu.CheckMenuRadioItem(5700, 5703, view);
+		basemenu.AppendMenuSeparator();
+		basemenu.AppendMenuItem(properties.listView ? MF_GRAYED : MF_STRING, 5704, "Larger covers");
+		basemenu.AppendMenuItem(properties.listView ? MF_GRAYED : MF_STRING, 5705, "Smaller covers");
+		basemenu.AppendMenuSeparator();
 		basemenu.AppendMenuItem(MF_STRING, 1, "Settings...");
 		basemenu.AppendMenuSeparator();
 
@@ -3238,6 +3301,12 @@ oHeaderBar = function(name) {
 		else sort_order=1
 
 		switch (true) {
+			case (idx >= 5700 && idx <= 5703):
+				brw.setDisplayMode(idx - 5700);
+				break;
+			case (idx == 5704 || idx == 5705):
+				brw.stepCoverSize(idx == 5704 ? 1.2 : 1 / 1.2);
+				break;
             case (idx == 1):
                 draw_settings_menu(x,y,right_align,false);
                 break;
@@ -3331,7 +3400,9 @@ function draw_settings_menu(x,y,right_align,sort_group){
 	_filterMenu.CheckMenuItem(50, properties.filterBox_filter_tracks);
 	_filterMenu.AppendTo(_menuHeaderBar,MF_STRING, "Filter field");
 
-	_menuHeaderBar.AppendMenuItem((!properties.showheaderbar)?MF_DISABLED:MF_STRING, 41, "Show total time");
+	_menuHeaderBar.AppendMenuItem((!properties.showheaderbar)?MF_DISABLED:MF_STRING, 5690, "Show title and totals");
+	_menuHeaderBar.CheckMenuItem(5690, properties.showHeaderText);
+	_menuHeaderBar.AppendMenuItem((!properties.showheaderbar || !properties.showHeaderText)?MF_DISABLED:MF_STRING, 41, "Show total time");
 	_menuHeaderBar.CheckMenuItem(41, properties.showTotalTime);
 	_menuHeaderBar.AppendMenuItem((!properties.showheaderbar)?MF_DISABLED:MF_STRING, 42, "Show cover resizer");
 	_menuHeaderBar.CheckMenuItem(42, properties.showCoverResizer);
@@ -3347,7 +3418,11 @@ function draw_settings_menu(x,y,right_align,sort_group){
 	_menuGroupDisplay.AppendMenuItem(MF_STRING, 100, "Square Artwork");
 	_menuGroupDisplay.AppendMenuItem(MF_STRING, 101, "Circle Artwork");
 	_menuGroupDisplay.AppendMenuItem(MF_STRING, 102, "Grid mode, no padding, no labels");
-	_menuGroupDisplay.CheckMenuRadioItem(100, 102, (properties.CoverGridNoText) ? 102 : (properties.circleMode) ? 101 : 100);
+	_menuGroupDisplay.AppendMenuItem(MF_STRING, 104, "List view");
+	if(isListView()) _menuGroupDisplay.CheckMenuItem(104, true);
+	else _menuGroupDisplay.CheckMenuRadioItem(100, 102, (properties.CoverGridNoText) ? 102 : (properties.circleMode) ? 101 : 100);
+	_menuGroupDisplay.AppendMenuItem((properties.CoverGridNoText | properties.circleMode)?MF_GRAYED:MF_STRING, 103, "Modern style (rounded covers)");
+	_menuGroupDisplay.CheckMenuItem(103, properties.modernGrid);
 	_menuGroupDisplay.AppendMenuSeparator();
 
 	_dateMenu.AppendMenuItem(MF_STRING, 25, "Show");
@@ -3702,6 +3777,17 @@ function draw_settings_menu(x,y,right_align,sort_group){
 			g_showlist.reset();
 			brw.repaint();
 			break;
+		case (idx == 104):
+			if(!isListView()) {
+				brw.toggle_grid_mode(false,false);
+				brw.setListView(true);
+			}
+			break;
+		case (idx == 103):
+			properties.modernGrid = !properties.modernGrid;
+			window.SetProperty("COVER Modern style", properties.modernGrid);
+			refreshBrowserScale();
+			break;
 		case (idx == 25):
 			properties.showdateOverCover = !properties.showdateOverCover;
 			window.SetProperty("COVER Show Date over album art", properties.showdateOverCover);
@@ -3825,6 +3911,12 @@ function draw_settings_menu(x,y,right_align,sort_group){
 			break;
 		case (idx == 40):
 			toggleLibraryFilterState();
+			break;
+		case (idx == 5690):
+			properties.showHeaderText = !properties.showHeaderText;
+			window.SetProperty("_DISPLAY: Header title and totals", properties.showHeaderText);
+			g_headerbar.setDisplayedInfo();
+			brw.repaint();
 			break;
 		case (idx == 41):
 			properties.showTotalTime = !properties.showTotalTime;
@@ -4020,8 +4112,8 @@ oScrollbar = function(parentObjectName) {
     }
     this.get_h_tot = function() {
         if (!brw.rowsCount) return 0;
-        var lastBottom = brw.rowsCount * brw.rowHeight;
-        if (!properties.CoverGridNoText) {
+        var lastBottom = brw.rowsCount * brw.rowHeight + (isListView() ? brw.marginTop : 0);
+        if (!properties.CoverGridNoText && !isListView()) {
             var captionBottom = (brw.rowsCount - 1) * brw.rowHeight + brw.marginTop + brw.CoverMarginTop + brw.coverRealWith + 6 + (brw.firstRowHeight || 0) + 2 + (brw.secondRowHeight || 0);
             lastBottom = Math.max(lastBottom, captionBottom);
         }
@@ -4103,14 +4195,13 @@ oScrollbar = function(parentObjectName) {
         function cursorImage(width, height, xpos, ypos, color_main, color_outline) {
             var image = gdi.CreateImage(imageWidth, imageHeight);
             var gb = image.GetGraphics();
-			gb.FillSolidRect(xpos-1, ypos-1, width+2, height+2, color_outline);
-            gb.FillSolidRect(xpos, ypos, width, height, color_main);
+			scrollbarPill(gb, imageWidth, ypos, width, height, color_main);
             image.ReleaseGraphics(gb);
             return image;
         }
-        this.cursorImage_normal = cursorImage.call(this, normalWidth, this.cursorHeight - browserScroll.marginTop - browserScroll.marginBottom+1, Math.max(0, this.cursorWidth - 2 * normalWidth), browserScroll.marginTop, colors.scrollbar_normal_cursor,colors.scrollbar_cursor_outline);
-        this.cursorImage_hover = cursorImage.call(this, activeWidth, this.cursorHeight, Math.max(0, this.cursorWidth - activeWidth), 1, colors.scrollbar_hover_cursor,colors.scrollbar_cursor_outline);
-        this.cursorImage_down = cursorImage.call(this, activeWidth, this.cursorHeight, Math.max(0, this.cursorWidth - activeWidth), 1, colors.scrollbar_down_cursor,colors.scrollbar_cursor_outline);
+        this.cursorImage_normal = cursorImage.call(this, 6, this.cursorHeight - browserScroll.marginTop - browserScroll.marginBottom+1, Math.max(0, this.cursorWidth - 2 * normalWidth), browserScroll.marginTop, colors.scrollbar_normal_cursor,colors.scrollbar_cursor_outline);
+        this.cursorImage_hover = cursorImage.call(this, 8, this.cursorHeight, Math.max(0, this.cursorWidth - activeWidth), 1, colors.scrollbar_hover_cursor,colors.scrollbar_cursor_outline);
+        this.cursorImage_down = cursorImage.call(this, 8, this.cursorHeight, Math.max(0, this.cursorWidth - activeWidth), 1, colors.scrollbar_down_cursor,colors.scrollbar_cursor_outline);
 
         // create/refresh cursor Button in buttons array
         this.buttons[browserScroll.ButtonType.cursor] = new button(this.cursorImage_normal, this.cursorImage_hover, this.cursorImage_down,"scrollbarcursor");
@@ -4205,8 +4296,8 @@ oScrollbar = function(parentObjectName) {
 		this.wnormal = wnormal;
 		this.h = h - (brw.headerBarHeight-(properties.CoverGridNoText?0:g_headerbar.white_space));
 		// scrollbar area for the cursor (<=> scrollbar height minus up & down buttons height)
-		this.area_y = this.y;
-		this.area_h = this.h;
+		this.area_y = this.y + EoleScaling.scale(8);
+		this.area_h = Math.max(1, this.h - EoleScaling.scale(18));
         this.setButtons();
     }
 
@@ -4452,6 +4543,11 @@ oBrowser = function(name) {
 	this.toggle_grid_mode = function(circleMode, gridMode) {
 		circleMode = typeof circleMode !== 'undefined' ? circleMode : null;
 		gridMode = typeof gridMode !== 'undefined' ? gridMode : null;
+		if(properties.listView) {
+			properties.listView = false;
+			window.SetProperty("COVER List view", false);
+			this.on_init();
+		}
 
 		if(circleMode!==null){
 			properties.circleMode = circleMode;
@@ -4475,8 +4571,32 @@ oBrowser = function(name) {
 		on_size(window.Width, window.Height);
 	}
 
-	this.switch_display_mode = function() {
-		if(!properties.CoverGridNoText && !properties.circleMode){
+	this.setListView = function(enabled) {
+		properties.listView = enabled;
+		window.SetProperty("COVER List view", enabled);
+		refreshBrowserScale();
+	}
+	this.setDisplayMode = function(mode) { // 0 covers, 1 list, 2 round covers, 3 cover wall
+		if(mode == 1) {
+			if(properties.CoverGridNoText || properties.circleMode) this.toggle_grid_mode(false, false);
+			this.setListView(true);
+		} else this.toggle_grid_mode(mode == 2, mode == 3);
+		this.repaint();
+	}
+	this.stepCoverSize = function(factor) {
+		this.thumbnailWidthMax = Math.min((ww - this.x - this.marginLR)/2/EoleScaling.getFactor(), globalProperties.thumbnailWidthMax);
+		properties.thumbnailWidth = Math.round(Math.max(properties.thumbnailWidthMin, Math.min(this.thumbnailWidthMax, properties.thumbnailWidth * factor)));
+		window.SetProperty("COVER Width", properties.thumbnailWidth);
+		this.refresh_thumbnails();
+		this.refresh_shadows();
+		this.refreshDates();
+		on_size(window.Width, window.Height);
+		this.repaint();
+	}
+	this.switch_display_mode = function() { // squares, list, circles, dense grid
+		if(!properties.CoverGridNoText && !properties.circleMode && !properties.listView){
+			this.setListView(true);
+		} else if(!properties.CoverGridNoText && !properties.circleMode){
 			this.toggle_grid_mode(true,null);
 		} else if(properties.circleMode){
 			this.toggle_grid_mode(false,true);
@@ -4501,7 +4621,7 @@ oBrowser = function(name) {
 			this.CoverMarginTop = 0;
 		} else {
 			// set margins betweens album stamps
-			this.marginTop = 0;
+			this.marginTop = isListView() ? EoleScaling.scale(34) : 0; // room for the column titles
 			this.marginBot = 2;
 			this.CoverMarginTop = EoleScaling.scale(15);
 		}
@@ -4522,6 +4642,7 @@ oBrowser = function(name) {
         var geometry = browserGrid(this.w, properties.thumbnailWidth, properties.marginLR, properties.CoverGridNoText, browserFontSize);
         Object.keys(geometry).forEach(function(key) { this[key] = geometry[key]; }, this);
 
+		if(isListView()) this.CoverMarginTop = Math.floor((this.rowHeight - this.coverRealWith) / 2);
 		this.coverHalfWidth = Math.round(this.coverRealWith / 2);
 
 		if(properties.showheaderbar) {
@@ -4910,6 +5031,22 @@ oBrowser = function(name) {
 		this.previousPlaylistIdx = this.SourcePlaylistIdx;
 		FocusOnNowPlaying = false;
     }
+	// Track counts and lengths only exist per album, so whole albums are moved.
+	this.orderByAlbumTotal = function(byLength, direction) {
+		var grouping = properties.TFgrouping.length > 0 ? TF.grouping : properties.SingleMultiDisc ? TF.grouping_singlemultidisc : TF.grouping_default;
+		this.list.OrderByFormat(fb.TitleFormat(sort_by_album_artist), 1);
+		var keys = grouping.EvalWithMetadbs(this.list), albums = [], album = null;
+		for(var i = 0; i < this.list.Count; i++) {
+			if(!album || album.key != keys[i]) albums.push(album = {key: keys[i], first: i, count: 0, length: 0, order: albums.length});
+			album.count++;
+			album.length += Math.max(0, this.list[i].Length);
+		}
+		albums.sort(function(a, b) { return (byLength ? a.length - b.length : a.count - b.count) * direction || a.order - b.order; });
+		var sorted = fb.CreateHandleList();
+		for(var a = 0; a < albums.length; a++)
+			for(var t = 0; t < albums[a].count; t++) sorted.Add(this.list[albums[a].first + t]);
+		this.list = sorted;
+	}
 	this.sortAccordingToProperties = function(force_sorting) {
 		if((properties.TFsorting!=properties.TFsorting_default && force_sorting) || properties.TFsorting_default==""){
 			sort_order = properties.TFsorting.split("#");
@@ -4923,7 +5060,8 @@ oBrowser = function(name) {
 		} catch (e){sort_order[1]=1}
 		if(properties.SortDescending) sort_order[1]=sort_order[1]*-1
 		try{
-			this.list.OrderByFormat(fb.TitleFormat(sort_order[0]),sort_order[1]);
+			if(sort_order[0] == "eole:tracks" || sort_order[0] == "eole:length") this.orderByAlbumTotal(sort_order[0] == "eole:length", sort_order[1]);
+			else this.list.OrderByFormat(fb.TitleFormat(sort_order[0]),sort_order[1]);
 			this.currently_sorted=true;
 		} catch(e) {this.currently_sorted=false;}
 	}
@@ -5043,6 +5181,209 @@ oBrowser = function(name) {
 		Mimg.ReleaseGraphics(gb);
 		this.coverMask = Mimg;
 	}
+	this.DefineRoundMask = function(size){
+		var Mimg = gdi.CreateImage(size, size), radius = modernRadius(size);
+		var gb = Mimg.GetGraphics();
+		gb.FillSolidRect(0, 0, size, size, GetGrey(255));
+		gb.SetSmoothingMode(2);
+		gb.FillRoundRect(0, 0, size, size, radius, radius, GetGrey(0));
+		Mimg.ReleaseGraphics(gb);
+		this.coverMask = Mimg;
+	}
+	// Text is swapped only when drawn, so sorting, tooltips and the track list keep their data.
+	this.modernRows = function(group){
+		if(this.custom_groupby) return [group.firstRow, group.secondRow];
+		var year = "";
+		if(group.date && group.date != "?") {
+			var match = String(group.date).match(/\d{4}/);
+			year = match ? match[0] : "";
+		}
+		return [group.secondRow, (year ? year + " \u00B7 " : "") + group.firstRow];
+	}
+	this.drawModernCard = function(gr, x, y){
+		var pad = Math.min(EoleScaling.scale(8), Math.floor((this.thumbnailWidth - this.coverRealWith) / 2));
+		var h = this.coverRealWith + 6 + (this.firstRowHeight || 0) + 2 + (this.secondRowHeight || 0) + 2 * EoleScaling.scale(8);
+		var radius = modernRadius(this.coverRealWith);
+		gr.SetSmoothingMode(2);
+		gr.FillRoundRect(x - pad, y - EoleScaling.scale(8), this.coverRealWith + 2 * pad, h, radius, radius, colors.modern_card);
+		gr.SetSmoothingMode(0);
+	}
+	this.drawModernPlaceholder = function(gr, x, y, image){
+		var size = this.coverRealWith, radius = modernRadius(size);
+		gr.SetSmoothingMode(2);
+		gr.FillRoundRect(x, y, size, size, radius, radius, colors.modern_card);
+		gr.SetSmoothingMode(0);
+		if(image) gr.DrawImage(image, x + radius, y + radius, size - 2 * radius, size - 2 * radius, 0, 0, image.Width, image.Height);
+	}
+	// Optional columns, left to right. Lowest keep goes first when the panel gets narrower.
+	this.listColumnDefs = [
+		{id: "genre", title: "Genre", width: 150, keep: 1, sort: "%genre%|%album artist%|%date%|%album%|%discnumber%|%tracknumber%"},
+		{id: "year", title: "Year", width: 60, keep: 3, sort: "%date%|%album artist%|%album%|%discnumber%|%tracknumber%"},
+		{id: "added", title: "Date added", width: 120, keep: 4, sort: sort_by_date_added},
+		{id: "tracks", title: "Tracks", width: 64, keep: 2, sort: "eole:tracks"},
+		{id: "length", title: "Length", width: 80, keep: 5, sort: "eole:length"}
+	];
+	this.listArtistSort = sort_by_album_artist;
+	this.listAlbumSort = "%album%|%album artist%|%date%|%discnumber%|%tracknumber%";
+	this.hasListColumn = function(id){ return properties.listColumns.split(",").indexOf(id) > -1; }
+	this.toggleListColumn = function(id){
+		var shown = properties.listColumns.split(",").filter(function(c) { return c && c != id; });
+		if(!this.hasListColumn(id)) shown.push(id);
+		properties.listColumns = shown.join(",");
+		window.SetProperty("COVER List columns", properties.listColumns);
+		this.repaint();
+	}
+	this.getListColumns = function(){
+		var px = function(v) { return EoleScaling.scale(v); };
+		var left = this.x + this.marginLR, right = this.x + this.w - this.marginLR - px(14);
+		var c = {number: left, numberW: px(36), cover: left + px(46), actionW: px(28), action: right - px(28), extra: []};
+		c.title = c.cover + this.coverRealWith + px(14);
+		var gap = px(16), room = c.action - gap - c.title - px(180);
+		var shown = this.listColumnDefs.filter(function(d) { return this.hasListColumn(d.id); }, this);
+		var needed = function() { return shown.reduce(function(sum, d) { return sum + px(d.width) + gap; }, 0); };
+		while(shown.length && needed() > room) {
+			var last = shown.reduce(function(m, d) { return d.keep < m.keep ? d : m; });
+			shown = shown.filter(function(d) { return d !== last; });
+		}
+		var x = c.action - needed();
+		c.titleW = Math.max(1, x - gap - c.title);
+		shown.forEach(function(d) { c.extra.push({def: d, x: x, w: px(d.width)}); x += px(d.width) + gap; });
+		return c;
+	}
+	// The part of the list under the pointer that reacts to a click of its own.
+	this.listAction = function(x, y){
+		if(!isListView() || !this.groups_draw.length || y < this.y || y >= this.y + this.h || g_dragA || g_dragR) return null;
+		var c = this.getListColumns(), overAction = x >= c.action && x < c.action + c.actionW;
+		if(y < this.y + this.marginTop) {
+			if(overAction) return {type: "columns", key: "columns"};
+			if(x >= c.cover && x < c.title + c.titleW) return {type: "sort", key: "sort-album", sort: this.listAlbumSort};
+			var hit = c.extra.filter(function(e) { return e.def.sort && x >= e.x && x < e.x + e.w; })[0];
+			return hit ? {type: "sort", key: "sort-" + hit.def.id, sort: hit.def.sort} : null;
+		}
+		return null; // songs are queued from the menu of the row
+	}
+	this.hoverListAction = function(x, y){
+		var action = this.listAction(x, y), key = action ? action.key : "";
+		if(key === this.listHoverKey) return;
+		if(key) g_cursor.setCursor(IDC_HAND, "list_action");
+		else if(g_cursor.getActiveZone() == "list_action") g_cursor.setCursor(IDC_ARROW, 30);
+		this.listHoverKey = key;
+		this.repaint();
+	}
+	this.runListAction = function(action, x, y){
+		if(action.type == "columns") this.showColumnsMenu(x, y);
+		else if(action.type == "sort") this.sortList(action.sort);
+		else {
+			EoleQueue.add(this.groups[this.groups_draw[action.index]].pl);
+			this.listQueued = action.index;
+			clearTimeout(this.listQueuedTimer);
+			this.listQueuedTimer = setTimeout(function() { brw.listQueued = -1; brw.repaint(); }, 1500);
+			this.repaint();
+		}
+	}
+	// The date added format counts backwards, so its plain order is newest first.
+	this.listDescending = function(sort){ return ((this.currentSorting || "").slice(-2) == "-1") != (sort == sort_by_date_added); }
+	// Same title again reverses the order.
+	this.sortList = function(format){
+		var reverse = properties.TFsorting == format + "#1" && this.currentSorting == properties.TFsorting;
+		properties.TFsorting = format + (reverse ? "#-1" : "#1");
+		window.SetProperty("MAINPANEL Library Sort TitleFormat", properties.TFsorting);
+		g_showlist.close();
+		this.populate("column sort", true);
+	}
+	this.showColumnsMenu = function(x, y){
+		var menu = window.CreatePopupMenu(), ids = ["artist"].concat(this.listColumnDefs.map(function(d) { return d.id; }));
+		menu.AppendMenuItem(MF_STRING, 1, "Artist");
+		this.listColumnDefs.forEach(function(d, i) { menu.AppendMenuItem(MF_STRING, i + 2, d.title); });
+		ids.forEach(function(id, i) { menu.CheckMenuItem(i + 1, brw.hasListColumn(id)); });
+		var sorts = [["Album", this.listAlbumSort], ["Artist", this.listArtistSort]].concat(this.listColumnDefs.map(function(d) { return [d.title, d.sort]; }));
+		var sortMenu = window.CreatePopupMenu(), current = this.currentSorting || "";
+		sorts.forEach(function(s, i) {
+			var on = current.indexOf(s[1] + "#") === 0;
+			sortMenu.AppendMenuItem(MF_STRING, 101 + i, s[0] + (on ? brw.listDescending(s[1]) ? "  \u25BE" : "  \u25B4" : ""));
+			sortMenu.CheckMenuItem(101 + i, on);
+		});
+		menu.AppendMenuSeparator();
+		sortMenu.AppendTo(menu, MF_STRING, "Sort by");
+		var picked = menu.TrackPopupMenu(x, y);
+		if(picked > 100) this.sortList(sorts[picked - 101][1]);
+		else if(picked > 0) this.toggleListColumn(ids[picked - 1]);
+	}
+	this.formatDateAdded = function(group){
+		if(typeof group.added == "undefined") {
+			var parts = fb.TitleFormat("[%added%]").EvalWithMetadb(group.metadb).match(/(\d{4})-(\d\d)-(\d\d)/);
+			group.added = parts ? new Date(parts[1], parts[2] - 1, parts[3]) : null;
+		}
+		if(!group.added) return "";
+		var today = new Date(); today.setHours(0, 0, 0, 0);
+		var days = Math.round((today - group.added) / 86400000);
+		if(days <= 0) return "Today";
+		if(days == 1) return "Yesterday";
+		if(days < 7) return days + " days ago";
+		if(days < 30) return Math.floor(days / 7) + (days < 14 ? " week ago" : " weeks ago");
+		return ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][group.added.getMonth()] + " " + group.added.getDate() + ", " + group.added.getFullYear();
+	}
+	this.formatAlbumLength = function(seconds){
+		if(!(seconds > 0)) return "";
+		var minutes = Math.max(1, Math.round(seconds / 60)), hours = Math.floor(minutes / 60);
+		return hours > 0 ? hours + " hr " + (minutes % 60) + " min" : minutes + " min";
+	}
+	this.drawListRow = function(gr, c, group, index, y, hovered){
+		if(hovered) {
+			var pad = EoleScaling.scale(6), radius = modernRadius(this.rowHeight);
+			gr.SetSmoothingMode(2);
+			gr.FillRoundRect(this.x + this.marginLR - pad, y, this.w - 2 * this.marginLR - EoleScaling.scale(14) + 2 * pad, this.rowHeight, radius, radius, colors.modern_card);
+			gr.SetSmoothingMode(0);
+		}
+		var rows = this.modernRows(group), sub = colors.modern_subtitle, h = this.rowHeight;
+		var line = DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX;
+		var titleY = y + Math.floor((h - this.firstRowHeight - 2 - this.secondRowHeight) / 2);
+		var artist = this.custom_groupby ? rows[1] : group.firstRow, showArtist = this.hasListColumn("artist");
+		if(!showArtist) titleY = y + Math.floor((h - this.firstRowHeight) / 2);
+		gr.GdiDrawText(String(index + 1), browserFonts.normal, sub, c.number, y, c.numberW, h, DT_RIGHT | line);
+		gr.GdiDrawText(rows[0], browserFonts.modernTitle || browserFonts.plus2, colors.normal_txt, c.title, titleY, c.titleW, this.firstRowHeight, DT_LEFT | line);
+		if(showArtist) gr.GdiDrawText(artist, browserFonts.normal, sub, c.title, titleY + this.firstRowHeight + 2, c.titleW, this.secondRowHeight, DT_LEFT | line);
+		var year = String(group.date || "").match(/\d{4}/);
+		c.extra.forEach(function(e) {
+			var text = e.def.id == "genre" ? group.genre || "" : e.def.id == "year" ? (year ? year[0] : "") : e.def.id == "added" ? this.formatDateAdded(group)
+				: e.def.id == "tracks" ? String(group.pl.Count) : this.formatAlbumLength(group.length);
+			gr.GdiDrawText(text, browserFonts.normal, sub, e.x, y, e.w, h, DT_LEFT | line);
+		}, this);
+		if(this.listQueued === index) {
+			var u = EoleScaling.scale(1), cx = c.action + Math.round(c.actionW / 2), cy = y + Math.round(h / 2);
+			var done = this.listQueued === index, col = done ? EoleColours.get("accent") : this.listHoverKey == "queue-" + index ? colors.normal_txt : sub;
+			gr.SetSmoothingMode(2);
+			gr.DrawEllipse(cx - 9 * u, cy - 9 * u, 18 * u, 18 * u, 1.5 * u, col);
+			if(done) {
+				gr.DrawLine(cx - 4 * u, cy, cx - u, cy + 3 * u, 1.5 * u, col);
+				gr.DrawLine(cx - u, cy + 3 * u, cx + 4 * u, cy - 3 * u, 1.5 * u, col);
+			} else {
+				gr.DrawLine(cx - 4 * u, cy, cx + 4 * u, cy, 1.5 * u, col);
+				gr.DrawLine(cx, cy - 4 * u, cx, cy + 4 * u, 1.5 * u, col);
+			}
+			gr.SetSmoothingMode(0);
+		}
+	}
+	// Stays in place while the rows scroll underneath.
+	this.drawListHeader = function(gr, c){
+		var h = this.marginTop, line = DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, sub = colors.modern_subtitle, font = browserFonts.normal, y = this.y;
+		paintBack(gr, this.x, 0, this.w, y + h); // from the very top, rows scroll under it
+		gr.FillSolidRect(this.x + this.marginLR, y + h - 1, this.w - 2 * this.marginLR - EoleScaling.scale(14), 1, colors.modern_card);
+		gr.GdiDrawText("#", font, sub, c.number, y, c.numberW, h, DT_RIGHT | line);
+		var active = this.currentSorting || "", hoverKey = this.listHoverKey;
+		var title = function(text, sort, key, x, w) {
+			var on = sort && active.indexOf(sort + "#") === 0;
+			gr.GdiDrawText(text, font, on || hoverKey == key ? colors.normal_txt : sub, x, y, w, h, DT_LEFT | line);
+			if(on) EoleSortArrow(gr, x + Math.min(w - EoleScaling.scale(9), gr.CalcTextWidth(text, font) + EoleScaling.scale(8)), y + Math.round(h / 2), brw.listDescending(sort), RGB(47, 203, 110));
+		};
+		title("Album", this.listAlbumSort, "sort-album", c.cover, c.title + c.titleW - c.cover);
+		c.extra.forEach(function(e) {
+			gr.FillSolidRect(e.x - EoleScaling.scale(9), y + Math.round(h / 2) - EoleScaling.scale(7), 1, EoleScaling.scale(14), colors.modern_card);
+			title(e.def.title, e.def.sort, "sort-" + e.def.id, e.x, e.w); });
+		// columns icon
+		var u = EoleScaling.scale(1), col = hoverKey == "columns" ? colors.normal_txt : sub, ix = c.action + Math.round(c.actionW / 2) - 7 * u, iy = y + Math.round(h / 2) - 6 * u;
+		for(var i = 0; i < 3; i++) gr.FillSolidRect(ix + i * 5 * u, iy, 3 * u, 12 * u, col);
+	}
 	this.FormatThumb = function(idx){
 		//cover x = ax, y = coverTop
 		if(this.groups[idx].thumb_created) return;
@@ -5053,6 +5394,12 @@ oBrowser = function(name) {
 			height = cover.Height;
 			coverMask = this.coverMask.Resize(width, height, 7);
 			cover.ApplyMask(coverMask);
+			this.groups[idx].mask_applied = true;
+		} else if(!this.groups[idx].mask_applied && hasRoundCovers()){
+			if(!this.coverMask) this.DefineRoundMask(this.coverRealWith);
+			var roundMask = this.coverMask;
+			if(roundMask.Width != cover.Width || roundMask.Height != cover.Height) roundMask = roundMask.Resize(cover.Width, cover.Height, 7);
+			cover.ApplyMask(roundMask);
 			this.groups[idx].mask_applied = true;
 		}								
 		var Thumb = gdi.CreateImage(this.coverRealWith+28, this.coverRealWith+28);
@@ -5065,7 +5412,8 @@ oBrowser = function(name) {
 				gb.DrawImage(cover, 8, 8, this.coverRealWith, this.coverRealWith, 1, 1, cover.Width-2, cover.Height-2);			
 			else {
 				gb.DrawImage(cover, 8, 8, this.coverRealWith, this.coverRealWith, 0, 0, cover.Width, cover.Height);	
-				if(!properties.circleMode)
+				if(hasRoundCovers()) {} // rounded covers have no outline
+				else if(!properties.circleMode)
 					gb.DrawRect(8, 8, this.coverRealWith-1, this.coverRealWith-1, 1.0, colors.cover_rectline);
 				else
 					gb.DrawEllipse(9, 9, this.coverRealWith-2, this.coverRealWith-2, 1.0, colors.cover_rectline);		
@@ -5074,10 +5422,10 @@ oBrowser = function(name) {
 
 			//date drawing black
 			var overlayTxt = "";
-			if(properties.showDiscNbOverCover && this.groups[idx].discnb!="?") {
+			if(properties.showDiscNbOverCover && !isListView() && this.groups[idx].discnb!="?") {
 				if(this.groups[idx].discnb!="?") overlayTxt = this.groups[idx].discnb;
 			}
-			if(properties.showdateOverCover && this.groups[idx].date!="?") {
+			if(properties.showdateOverCover && !hasRoundCovers() && this.groups[idx].date!="?") {
 				if(properties.extractYearFromDate) overlayTxt += ((overlayTxt!="")?" - ":"")+this.groups[idx].year;
 				else overlayTxt += ((overlayTxt!="")?" - ":"")+this.groups[idx].date;
 			}
@@ -5120,11 +5468,12 @@ oBrowser = function(name) {
             var ax, ay, by, rowStart, row, coverTop;
             var aw = this.coverRealWith;
 			var awhalf = this.coverHalfWidth;
-            var firstalbum_x = this.x + this.marginLR + Math.floor((this.thumbnailWidth-this.coverRealWith)/2);
+            var listView = isListView(), listColumns = listView ? this.getListColumns() : null;
+            var firstalbum_x = listView ? listColumns.cover : this.x + this.marginLR + Math.floor((this.thumbnailWidth-this.coverRealWith)/2);
             var firstalbum_y = Math.floor(this.y + this.marginTop - scroll_);
 
 			//Force showlist if there is only one group
-			if(this.groups_draw.length==1 && g_showlist.idx<0 && properties.expandInPlace) {
+			if(this.groups_draw.length==1 && g_showlist.idx<0 && unfolds()) {
 				g_showlist.calcHeight(this.groups[this.groups_draw[0]].pl, 0, 0, true, false);
 				g_showlist.reset(this.groups_draw[0], 0);
 			}
@@ -5144,16 +5493,21 @@ oBrowser = function(name) {
 				if(start_ < 0) start_ = 0;
             }
 
+			var paintTime = Date.now();
+			var paintDt = EoleMotion.elapsed(this.lastPaint || 0, paintTime);
+			this.lastPaint = paintTime;
+			var expandStep = 1 - EoleMotion.remaining(properties.smooth_expand_value, paintDt);
+
             // stamps
             if(g_showlist.idx > -1) { // expand showList
                 g_showlist.delta = g_showlist.nbRows;
                 rowStart = Math.floor(start_/this.totalColumns);
                 if(rowStart > g_showlist.rowIdx + 1) start_ -= this.totalColumns*Math.floor(g_showlist.delta);
                 if(start_ < 0) start_ = 0;
-                g_showlist.delta_ = Math.ceil((g_showlist.delta_ < g_showlist.delta*this.rowHeight) ? g_showlist.delta_ + (g_showlist.delta*this.rowHeight - g_showlist.delta_) * (1-properties.smooth_expand_value) : g_showlist.delta*this.rowHeight);
+                g_showlist.delta_ = Math.ceil((g_showlist.delta_ < g_showlist.delta*this.rowHeight) ? g_showlist.delta_ + (g_showlist.delta*this.rowHeight - g_showlist.delta_) * expandStep : g_showlist.delta*this.rowHeight);
 
             } else { // collapse showList
-                g_showlist.delta_ = Math.ceil((g_showlist.delta_ > 5) ? g_showlist.delta_ - (g_showlist.delta_ * (1-properties.smooth_expand_value)) : 0);
+                g_showlist.delta_ = (g_showlist.delta_ > 5) ? Math.min(g_showlist.delta_ - 1, Math.ceil(g_showlist.delta_ * (1 - expandStep))) : 0;
                 if(g_showlist.delta_ == 0) {
                     g_showlist.delta = 0;
                     g_showlist.rowIdx = -1;
@@ -5168,7 +5522,7 @@ oBrowser = function(name) {
 			if(properties.animateShowNowPlaying && cNowPlaying.flashEnable && this.isPlayingIdx>-1) {
 				if(this.ellipse_size==0){
 					this.ellipse_size = this.coverRealWith;
-				} else this.ellipse_size+=4*(cNowPlaying.flashCover?-1:1);
+				} else this.ellipse_size+=4*(cNowPlaying.flashCover?-1:1)*paintDt/EoleMotion.baseFrame;
 				var row = Math.floor(this.isPlayingIdx/this.totalColumns);
 				var column = ((this.isPlayingIdx % this.totalColumns)) * this.thumbnailWidth;
 
@@ -5202,6 +5556,9 @@ oBrowser = function(name) {
 					coverTop = ay + this.CoverMarginTop;
 					this.groups[loop_id].x = ax;
 					this.groups[loop_id].y = coverTop;
+					var modern = isModernGrid(), rounded = modern || listView;
+					if(listView) this.drawListRow(gr, listColumns, this.groups[loop_id], i, ay, (i == this.activeIndex && this.activeRow>-1) || i==this.album_Rclicked_index);
+					if(modern && ((i == this.activeIndex && this.activeRow>-1) || i==this.album_Rclicked_index)) this.drawModernCard(gr, ax, coverTop);
 					// cover
 					if(this.groups[loop_id].cover_img_thumb!=null && typeof this.groups[loop_id].cover_img_thumb != "string") {
 						
@@ -5213,7 +5570,13 @@ oBrowser = function(name) {
 						}
 
 						if((!properties.expandInPlace || this.groups_draw.length==1) && ((i == this.activeIndex && this.activeRow>-1) || i==this.album_Rclicked_index)) {
-							if(!(properties.circleMode && !properties.CoverGridNoText)){
+							if(rounded){
+								var hoverRadius = modernRadius(this.coverRealWith);
+								gr.SetSmoothingMode(2);
+								gr.FillRoundRect(ax, coverTop, this.coverRealWith, this.coverRealWith, hoverRadius, hoverRadius, GetGrey(0,110));
+								gr.SetSmoothingMode(0);
+								gr.DrawImage(cover.btn_play, ax + awhalf-20, coverTop+awhalf-20, 41, 41, 0, 0, 41, 41);
+							} else if(!(properties.circleMode && !properties.CoverGridNoText)){
 								gr.FillGradRect(ax, coverTop, this.coverRealWith, this.coverRealWith, 91, colors.covergrad_hoverOverlay, GetGrey(0,0), 0);
 								gr.DrawImage(cover.btn_play, ax + awhalf-20, coverTop+awhalf-20, 41, 41, 0, 0, 41, 41);
 							} else {
@@ -5230,7 +5593,12 @@ oBrowser = function(name) {
 							if(!(g_cursor.getActiveZone()=="cover"+i)){
 								g_cursor.setCursor(IDC_HAND,"cover"+i);
 							}
-							if(!(properties.circleMode && !properties.CoverGridNoText)){
+							if(rounded){
+								var hoverRadius = modernRadius(this.coverRealWith);
+								gr.SetSmoothingMode(2);
+								gr.FillRoundRect(ax, coverTop, this.coverRealWith, this.coverRealWith, hoverRadius, hoverRadius, GetGrey(0, layout_state.isEqual(0) ? 45 : 110));
+								gr.SetSmoothingMode(0);
+							} else if(!(properties.circleMode && !properties.CoverGridNoText)){
 								gr.FillGradRect(ax, coverTop, this.coverRealWith, this.coverRealWith, 91, colors.covergrad_hoverOverlay, GetGrey(0,0), 0);
 								//gr.FillGradRect(ax, coverTop, this.coverRealWith, this.coverRealWith, 91, GetGrey(0,0), this.groups[loop_id].CoverMainColor, 1);
 							} else {
@@ -5240,7 +5608,8 @@ oBrowser = function(name) {
 								gr.SetSmoothingMode(0);
 							}
 
-							if(i == g_showlist.idx)
+							if(layout_state.isEqual(0)) {} // a click opens the album page, nothing unfolds
+							else if(i == g_showlist.idx)
 								gr.DrawImage(cover.retract_img, Math.round(ax + awhalf-cover.extend_img.Width/2), Math.round(coverTop+awhalf-cover.extend_img.Height/2), cover.extend_img.Width, cover.extend_img.Height, 0, 0, cover.extend_img.Width, cover.extend_img.Height);
 							else
 								gr.DrawImage(cover.extend_img, Math.round(ax + awhalf-cover.extend_img.Width/2), Math.round(coverTop+awhalf-cover.extend_img.Height/2), cover.extend_img.Width, cover.extend_img.Height, 0, 0, cover.extend_img.Width, cover.extend_img.Height);
@@ -5249,33 +5618,42 @@ oBrowser = function(name) {
 						}
 
 					} else if (this.groups[loop_id].cover_img_thumb=="no_cover") {
-						gr.DrawImage(globalProperties.nocover_img, ax, coverTop, this.coverRealWith, this.coverRealWith, 0, 0, globalProperties.nocover_img.Width, globalProperties.nocover_img.Height);
-						if(!(properties.circleMode && !properties.CoverGridNoText))
+						if(rounded) this.drawModernPlaceholder(gr, ax, coverTop, globalProperties.nocover_img);
+						else gr.DrawImage(globalProperties.nocover_img, ax, coverTop, this.coverRealWith, this.coverRealWith, 0, 0, globalProperties.nocover_img.Width, globalProperties.nocover_img.Height);
+						if(rounded) {} // already drawn
+						else if(!(properties.circleMode && !properties.CoverGridNoText))
 							gr.DrawRect(ax, coverTop, this.coverRealWith-1, this.coverRealWith-1, 1.0, colors.cover_nocover_rectline);
 						else
 							gr.DrawEllipse(ax+1, coverTop+1, this.coverRealWith-2, this.coverRealWith-2, 1.0, colors.cover_nocover_rectline);
 					} else {
-						if(!(properties.circleMode && !properties.CoverGridNoText))
+						if(rounded) this.drawModernPlaceholder(gr, ax, coverTop, null);
+						else if(!(properties.circleMode && !properties.CoverGridNoText))
 							gr.DrawRect(ax, coverTop, this.coverRealWith-1, this.coverRealWith-1, 1.0, colors.cover_nocover_rectline);
 						else
 							gr.DrawEllipse(ax+1, coverTop+1, this.coverRealWith-2, this.coverRealWith-2, 1.0, colors.cover_nocover_rectline);
 					}
 
 					// text
-					if(!properties.CoverGridNoText){
+					if(listView) {
+						this.groups[loop_id].text_y = coverTop;
+						this.groups[loop_id].showToolTip = false;
+					} else if(!properties.CoverGridNoText){
 						try {
 							this.groups[loop_id].text_y = coverTop + this.coverRealWith + 6;
 							var space_between_lines = 2;
+							var textRows = modern ? this.modernRows(this.groups[loop_id]) : [this.groups[loop_id].firstRow, this.groups[loop_id].secondRow];
+							var titleFont = modern && browserFonts.modernTitle ? browserFonts.modernTitle : browserFonts.plus2;
+							var subtitleFont = modern ? browserFonts.normal : browserFonts.italic;
 							this.groups[loop_id].showToolTip = ( (this.groups[loop_id].firstRowLength > this.coverRealWith) || (this.groups[loop_id].secondRowLength > this.coverRealWith) )
 
 							if(this.groups[loop_id].text_y+this.firstRowHeight<g_headerbar.h || this.groups[loop_id].text_y>g_headerbar.h)
-								gr.GdiDrawText(this.groups[loop_id].firstRow, browserFonts.plus2, colors.normal_txt, ax, this.groups[loop_id].text_y, this.coverRealWith, 50+browserFontSize, ((properties.centerText | properties.circleMode)?DT_CENTER:DT_LEFT) | DT_TOP | DT_END_ELLIPSIS | DT_NOPREFIX);
+								gr.GdiDrawText(textRows[0], titleFont, colors.normal_txt, ax, this.groups[loop_id].text_y, this.coverRealWith, 50+browserFontSize, ((properties.centerText | properties.circleMode)?DT_CENTER:DT_LEFT) | DT_TOP | DT_END_ELLIPSIS | DT_NOPREFIX);
 
 							if(this.groups[loop_id].text_y + this.firstRowHeight + space_between_lines + this.secondRowHeight<g_headerbar.h || this.groups[loop_id].text_y>g_headerbar.h)
-								gr.GdiDrawText(this.groups[loop_id].secondRow, browserFonts.italic, colors.faded_txt, ax, this.groups[loop_id].text_y + this.firstRowHeight + space_between_lines, this.coverRealWith, 50+browserFontSize, ((properties.centerText | properties.circleMode)?DT_CENTER:DT_LEFT) | DT_TOP | DT_END_ELLIPSIS | DT_NOPREFIX);
+								gr.GdiDrawText(textRows[1], subtitleFont, modern ? colors.modern_subtitle : colors.faded_txt, ax, this.groups[loop_id].text_y + this.firstRowHeight + space_between_lines, this.coverRealWith, 50+browserFontSize, ((properties.centerText | properties.circleMode)?DT_CENTER:DT_LEFT) | DT_TOP | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-							if(typeof this.groups[loop_id].firstRowLength == 'undefined') this.groups[loop_id].firstRowLength = gr.CalcTextWidth(this.groups[loop_id].firstRow,browserFonts.plus2);
-							if(typeof this.groups[loop_id].secondRowLength == 'undefined') this.groups[loop_id].secondRowLength = gr.CalcTextWidth(this.groups[loop_id].secondRow,browserFonts.normal);
+							if(typeof this.groups[loop_id].firstRowLength == 'undefined') this.groups[loop_id].firstRowLength = gr.CalcTextWidth(textRows[0],titleFont);
+							if(typeof this.groups[loop_id].secondRowLength == 'undefined') this.groups[loop_id].secondRowLength = gr.CalcTextWidth(textRows[1],browserFonts.normal);
 						} catch(e) {}
 					}
 				}
@@ -5289,6 +5667,7 @@ oBrowser = function(name) {
 
             // draw tracks of expanded album
             g_showlist.draw(gr);
+            if(listView) this.drawListHeader(gr, listColumns);
 
             // draw header
 			if(properties.showheaderbar) {
@@ -5498,7 +5877,7 @@ oBrowser = function(name) {
 							g_tooltip.ActivateDelay(new_tooltip_text, x+10, y+20, globalProperties.tooltip_delay,1000);
 					}
 				}
-                if(properties.DragToPlaylist && !g_dragA && this.clicked && brw.dragEnable && (Math.abs(x - this.sourceX) > 10 || Math.abs(y - this.sourceY) > 10) && this.finishLoading) {
+                if(properties.DragToPlaylist && !layout_state.isEqual(0) && !g_dragA && this.clicked && brw.dragEnable && (Math.abs(x - this.sourceX) > 10 || Math.abs(y - this.sourceY) > 10) && this.finishLoading) {
                     g_dragA = true;
 					g_tooltip.Deactivate();
                     g_dragA_idx = this.clicked_id;
@@ -5531,6 +5910,7 @@ oBrowser = function(name) {
                 this.activeIndex = -1;
 				this.activeTextIndex = -1;
 				this.activeRow = -1;
+				this.listHoverKey = "";
 				this.repaint();
 				if(properties.showToolTip) {
 					brw.TooltipRow = -1;
@@ -5543,7 +5923,7 @@ oBrowser = function(name) {
     }
     this.setActiveRow = function(x,y){
         if(!g_dragA && !g_dragR && !g_dragC) {
-            var coverTop = Math.floor(this.y + this.marginTop - scroll_) + this.CoverMarginTop;
+            var coverTop = Math.floor(this.y + this.marginTop - scroll_) + (isListView() ? 0 : this.CoverMarginTop);
             if(g_showlist.idx > -1) {
                 if(y > g_showlist.y) {
                     if(y < g_showlist.y + g_showlist.h + this.CoverMarginTop) {
@@ -5561,8 +5941,8 @@ oBrowser = function(name) {
                 this.activeRow = Math.floor((y - coverTop) / this.rowHeight);
             }
 
-            if(y >= this.y && y < this.y + this.h && x >= this.x && x < this.x + this.w - g_scrollbar.w && this.activeRow >= 0) {
-				if(properties.veryTighCoverActiveZone){
+            if(y >= this.y + (isListView() ? this.marginTop : 0) && y < this.y + this.h && x >= this.x && x < this.x + this.w - g_scrollbar.w && this.activeRow >= 0) {
+				if(properties.veryTighCoverActiveZone && !isListView()){
 					this.activeColumn = x < this.x + this.marginLR ? 0 : Math.floor((x - this.x - this.marginLR) / this.thumbnailWidth);
 					var coverLeft = this.x + this.marginLR + Math.floor((this.thumbnailWidth - this.coverRealWith) / 2) + this.activeColumn * this.thumbnailWidth;
 					if(x < coverLeft || x >= coverLeft + this.coverRealWith) {
@@ -5601,20 +5981,32 @@ oBrowser = function(name) {
 	}
 	this.startTimer = function(){
 		this.resetTimer();
-		try {
-			this.timerStartTime = Date.now();
-		} catch(e){}
-		brw.timerCounter = 0;
-		this.g_time = setInterval(function() {
-			brw.timerCounter++;
-			//Restart if the animation is desyncronised
-			try{
-				if(Math.abs(brw.timerStartTime+brw.timerCounter*globalProperties.refreshRate-Date.now())>500){
-					brw.startTimer();
-				}
-			}catch(e){}
-			brw.timerScript();
-		}, globalProperties.refreshRate);
+		this.g_time = EoleMotion.start();
+	}
+	this.scrollStep = function(dt) {
+		if(!window.IsVisible) return;
+		if(!isFinite(scroll)) scroll = 0; // set before the panel had a size
+		if(!isFinite(scroll_)) scroll_ = scroll;
+		var expanding = g_showlist.delta_ > 0 && g_showlist.delta_ < g_showlist.delta * brw.rowHeight;
+		if(scroll_ == scroll && !expanding) {
+			isScrolling = false;
+			return;
+		}
+		if(scroll_ != scroll) {
+			if(brw.finishLoading) scroll = g_scrollbar.check_scroll(scroll);
+			scroll_ = EoleMotion.step(scroll_, scroll, properties.smooth_scroll_value > 0 ? 1 - properties.smooth_scroll_value : 0, dt);
+			isScrolling = true;
+			if(scroll_ == scroll) {
+				scroll = scroll_ = g_scrollbar.check_scroll(scroll);
+				brw.setActiveRow(g_cursor.x,g_cursor.y);
+			}
+		}
+		if(brw.finishLoading) {
+			repaintforced = true;
+			repaint_main = true;
+			brw.repaint_rect = false;
+			window.Repaint();
+		}
 	}
     this.timerScript = function() {
 
@@ -5707,25 +6099,6 @@ oBrowser = function(name) {
             repaint_1 = true;
         }
 
-        if(Math.abs(scroll - scroll_) >= 5){
-			if(brw.finishLoading) scroll = g_scrollbar.check_scroll(scroll);
-			scroll_ += (scroll - scroll_) * (properties.smooth_scroll_value);
-            isScrolling = true;
-            repaint_1 = true;
-        } else {
-            if(scroll_ != scroll) {
-				scroll = g_scrollbar.check_scroll(scroll);
-                scroll_ = scroll; // force to scroll_ value to fixe the 5.5 stop value for expanding album action
-                repaint_1 = true;
-				brw.setActiveRow(g_cursor.x,g_cursor.y);
-            }
-            if(g_showlist.delta_ > 0 && g_showlist.delta_ < g_showlist.delta * brw.rowHeight) {
-                repaint_1 = true;
-            } else {
-                isScrolling = false;
-            }
-        }
-
 		if(brw.activeIndex != brw.activeIndexSaved) {
 			try{
 				repaintIndexSaved = (brw.activeIndexSaved>=0)?brw.activeIndexSaved:brw.activeIndex;
@@ -5750,7 +6123,11 @@ oBrowser = function(name) {
 						repaint_y = active_y;
 						repaint_y_end = active_y_saved + brw.coverRealWith;
 					}
-					brw.RepaintRect(repaint_x, repaint_y, repaint_x_end-repaint_x+20, repaint_y_end-repaint_y+20);
+					if(isListView()) brw.RepaintRect(0, repaint_y-brw.CoverMarginTop, ww, repaint_y_end-repaint_y+20+2*brw.rowHeight);
+					else if(isModernGrid()) { // the hover card also surrounds the text
+						var cardPad = EoleScaling.scale(8);
+						brw.RepaintRect(repaint_x-cardPad, repaint_y-cardPad, repaint_x_end-repaint_x+20+2*cardPad, repaint_y_end-repaint_y+20+2*cardPad+brw.rowHeight-brw.coverRealWith);
+					} else brw.RepaintRect(repaint_x, repaint_y, repaint_x_end-repaint_x+20, repaint_y_end-repaint_y+20);
 				} else repaint_1 = true;
 			} catch(e){
 				repaint_1 = true;
@@ -5861,7 +6238,7 @@ oBrowser = function(name) {
 
 				if(g_showlist.idx < 0) {
 					if(g_showlist.close_bt) g_showlist.close_bt.state = ButtonStates.normal;
-					if(properties.expandInPlace) g_showlist.reset(this.groups_draw[a], Math.floor(a / this.totalColumns));
+					if(unfolds()) g_showlist.reset(this.groups_draw[a], Math.floor(a / this.totalColumns));
 				} else if(g_showlist.idx == a){
 
 				} else {
@@ -6303,8 +6680,13 @@ function on_size(w, h) {
 			g_showlist.cover_shadow || brw.groups.some(function(group) { return group.cover_img_thumb != null; });
 		brw.setSize(0, brw.headerBarHeight, ww, wh-brw.headerBarHeight);
 		if(properties.CoverGridNoText && previousCoverWidth !== brw.coverRealWith && hasDerivedCover){
-			brw.refresh_thumbnails();
-			brw.refresh_shadows();
+			// covers are stretched while the window is being dragged, then redone once
+			clearTimeout(timers.resizedCovers);
+			timers.resizedCovers = setTimeout(function() {
+				brw.refresh_thumbnails();
+				brw.refresh_shadows();
+				brw.repaint();
+			}, 150);
 		}
 		g_scrollbar.setSize(ww - browserScroll.activeWidth, brw.y-brw.headerBarHeight, browserScroll.activeWidth, wh - brw.y+brw.headerBarHeight, browserScroll.normalWidth);
 		if(g_showlist.idx > -1) {
@@ -6336,6 +6718,16 @@ function set_update_function(string){
 	else Update_Required_function=string;
 }
 
+var listGlass = null; // the glass this list lies on, sent by the layout container
+setTimeout(function() { window.NotifyOthers("eole_list_glass_request", 0); }, 200);
+function paintBack(gr, x, y, w, h) {
+	gr.FillSolidRect(x, y, w, h, colors.normal_bg);
+	if(!listGlass || !layout_state.isEqual(0)) return;
+	x = Math.max(0, x); w = Math.min(ww - x, w); h = Math.min(wh - y, h);
+	if(w < 1 || h < 1) return;
+	var from = Math.max(0, listGlass.Width - ww), kw = Math.min(1, listGlass.Width / ww), kh = listGlass.Height / wh; // it ends at the right edge; other sizes only while the window changes
+	gr.DrawImage(listGlass, x, y, w, h, from + x * kw, y * kh, w * kw, h * kh, 0, 255);
+}
 function on_paint(gr) {
 	if(update_size) on_size(window.Width, window.Height);
 	if(Update_Required_function!="") {
@@ -6349,7 +6741,7 @@ function on_paint(gr) {
     };
 	if(update_headerbar) g_headerbar.setDisplayedInfo();
 	
-	gr.FillSolidRect(0, 0, ww, wh, colors.normal_bg);
+	paintBack(gr, 0, 0, ww, wh);
 	if(g_wallpaperImg && properties.showwallpaper) {
 		gr.DrawImage(g_wallpaperImg, 0, 0, ww, wh, 0, 0, g_wallpaperImg.Width, g_wallpaperImg.Height);
 		gr.FillSolidRect(0, 0, ww, wh, (properties.wallpaperblurred)?colors.wallpaper_overlay_blurred:colors.wallpaper_overlay);
@@ -6357,9 +6749,9 @@ function on_paint(gr) {
 
     brw && brw.draw(gr);
 	var fadeHeight = Math.min(wh, colors.fading_bottom_height);
-	if (ww > 0 && fadeHeight > 0) gr.FillGradRect(0, wh-fadeHeight, ww, fadeHeight, 90, colors.grad_bottom_2, colors.grad_bottom_1, 1);
+	if (ww > 0 && fadeHeight > 0 && !listGlass) gr.FillGradRect(0, wh-fadeHeight, ww, fadeHeight, 90, colors.grad_bottom_2, colors.grad_bottom_1, 1);
 
-	if(!properties.showheaderbar && !properties.CoverGridNoText) gr.FillSolidRect(0, 0, ww-1, brw.marginTop+brw.headerBarHeight+4,colors.no_headerbar_top);
+	if(!properties.showheaderbar && !properties.CoverGridNoText && !isListView()) gr.FillSolidRect(0, 0, ww-1, brw.marginTop+brw.headerBarHeight+4,colors.no_headerbar_top);
 
 	if(properties.DragToPlaylist){
 		if(!g_plmanager.isOpened || g_plmanager.side == "left") paint_scrollbar=true;
@@ -6368,8 +6760,51 @@ function on_paint(gr) {
 
     if(paint_scrollbar && g_scrollbar.isVisible) {
         g_scrollbar.draw(gr);
+        browserLetters.draw(gr);
     }
 }
+// The letters next to the scroll bar, by artist or by album, whichever the list is sorted by.
+var browserLetters = {
+	on: false, drag: false, index: null, by: "", letter: "", y: 0,
+	box: function() { var px = function(v) { return EoleScaling.scale(v); }; return {x: ww - px(37), y: brw.headerBarHeight + px(20), w: px(20), h: wh - brw.headerBarHeight - px(40)}; },
+	read: function() {
+		var groups = brw.groups_draw.map(function(n) { return brw.groups[n]; }).filter(Boolean), self = this;
+		this.index = null;
+		if(groups.length >= 30) ["artist", "album"].some(function(k) { var i = EoleLetters.index(groups.map(function(g) { return g[k] || ""; })); if(i.sorted) { self.index = i; self.by = k; } return i.sorted; });
+	},
+	look: function() {
+		var px = function(v) { return EoleScaling.scale(v); }, dark = properties.darklayout, size = Math.max(8, px(11));
+		if(this.fontSize != size) { this.fontSize = size; this.font = gdi.Font("Figtree", size, 0); this.bigFont = gdi.Font("Figtree", px(30), 1); }
+		return {pad: px(5), size: size, font: this.font, big: this.bigFont, bubble: px(74), ink: dark ? GetGrey(235) : GetGrey(40), soft: dark ? GetGrey(120) : GetGrey(165), accent: EoleColours.get("accent"), on: GetGrey(0), back: dark ? GetGrey(38) : GetGrey(250)};
+	},
+	draw: function(gr) {
+		var scrolling = g_scrollbar.cursorDrag;
+		if(!this.on && !this.drag && !scrolling || g_showlist.idx > -1) return;
+		if(scrolling && !this.was) this.read();
+		this.was = scrolling;
+		var b = this.box();
+		if(!this.index || b.h < EoleScaling.scale(200)) return;
+		var top = Math.max(0, Math.min(this.index.letters.length - 1, Math.floor(scroll_ / brw.rowHeight + 0.5) * brw.totalColumns)), now = this.drag ? this.letter : EoleLetters.all.charAt(this.index.letters[top]), look = this.look(), px = function(v) { return EoleScaling.scale(v); };
+		if(!scrolling) EoleLetters.strip(gr, b, this.index, now, look);
+		if(now && (this.drag || scrolling)) EoleLetters.bubble(gr, b.x - (this.drag ? px(12) : -px(8)), Math.max(b.y + px(30), Math.min(b.y + b.h - px(30), this.drag ? this.y : g_scrollbar.cursorPos + g_scrollbar.cursorHeight / 2)), now, this.by == "artist" ? "Artist" : "Album", look);
+	},
+	pick: function(y) {
+		this.y = y;
+		var l = EoleLetters.find(this.index, EoleLetters.at(y, this.box()));
+		if(l && l != this.letter) { this.letter = l; scroll = scroll_ = g_scrollbar.check_scroll(Math.floor(this.index.first[l] / brw.totalColumns) * brw.rowHeight); g_scrollbar.setCursor(brw.totalRowsVis * brw.rowHeight, brw.rowHeight * brw.rowsCount, scroll_); }
+		window.Repaint();
+	},
+	mouse: function(event, x, y) { // true: nobody else needs this
+		if(event == "leave") { if(this.on && !this.drag) { this.on = false; window.Repaint(); } return false; }
+		if(event == "up") { if(!this.drag) return false; this.drag = false; window.Repaint(); return true; }
+		if(event == "move" && this.drag) { this.pick(y); return true; }
+		var b = this.box(), free = g_scrollbar.isVisible && !g_scrollbar.cursorDrag && g_showlist.idx < 0 && layout_state.isEqual(0) && y >= b.y - 5 && y <= b.y + b.h + 5;
+		var near = free && x >= (this.on ? b.x - 3 : ww - EoleScaling.scale(20)) && x < ww;
+		if(near != this.on) { this.on = near; if(near) this.read(); window.Repaint(); }
+		if(event == "down" && near && this.index && x <= b.x + b.w + 1) { this.drag = true; this.letter = ""; this.pick(y); return true; }
+		return near && this.index && x <= b.x + b.w + 1;
+	}
+};
 //=================================================// Mouse Callbacks =================================================
 function on_mouse_mbtn_down(x, y, mask) {
 	if(brw.activeIndex > -1) {
@@ -6395,11 +6830,16 @@ function on_mouse_mbtn_up(x, y, mask) {
 		}
 	}
 }
+var list_click = null; // pressed column title, columns icon or queue button
 function on_mouse_lbtn_down(x, y, m) {
+	window.NotifyOthers("eole_menu_close", 0);
+	if(browserLetters.mouse("down", x, y)) return;
 	var isResizing = g_resizing.on_mouse("lbtn_down", x, y, m, !g_scrollbar.ishover && ((g_showlist.idx > -1 && g_showlist.prev_bt.state != ButtonStates.hover && g_showlist.next_bt.state != ButtonStates.hover) || (g_showlist.idx<=-1)));
 	if(!isResizing){
 		if(g_cursor.x!=x || g_cursor.y!=y) on_mouse_move(x,y);
 
+		list_click = brw.listAction(x, y);
+		if(list_click) return;
 		doubleClick=false;
 		brw.click_down = true;
 		brw.on_mouse("lbtn_down", x, y);
@@ -6463,8 +6903,21 @@ function on_mouse_lbtn_down(x, y, m) {
 	};
 }
 
+// Albums used to unfold inside the list. The full player has a page for them, drawn by the layout container.
+function unfolds() { return properties.expandInPlace && !layout_state.isEqual(0); }
 function on_mouse_lbtn_up_delayed(x, y){
 	var changed_showlist = false;
+	if(layout_state.isEqual(0)) {
+		if(!g_drag_up_action && !doubleClick && y > brw.headerBarHeight && x < brw.x + brw.w && brw.activeIndexFirstClick > -1 && brw.clicked_id == brw.activeIndexFirstClick) {
+			var picked = brw.groups[brw.groups_draw[brw.activeIndexFirstClick]];
+			if(picked && picked.pl && picked.pl.Count) window.NotifyOthers("eole_open_album", {path: picked.pl[0].Path, sub: picked.pl[0].SubSong, count: picked.pl.Count});
+		}
+		brw.dontRetractOnMouseUp = false;
+		brw.on_mouse("lbtn_up", x, y); // lets go of the album, or it would seem to be dragged later on
+		brw.stopDragging(x, y);
+		brw.buttonclicked = false;
+		return;
+	}
 	if(!g_drag_up_action && !doubleClick) {
 		// set new showlist from selected index to expand and scroll it!
 		if(properties.expandInPlace && y > brw.headerBarHeight) {
@@ -6530,6 +6983,13 @@ function on_mouse_lbtn_up_delayed(x, y){
 }
 
 function on_mouse_lbtn_up(x, y, m) {
+	if(browserLetters.mouse("up", x, y)) return;
+	if(list_click) {
+		var pressed = list_click, released = brw.listAction(x, y);
+		list_click = null;
+		if(released && released.key == pressed.key) brw.runListAction(released, x, y);
+		return;
+	}
 	if(g_dragA || g_dragR) g_drag_up_action=true;
 	else g_drag_up_action=false;
 
@@ -6629,6 +7089,8 @@ function on_mouse_lbtn_up(x, y, m) {
 }
 
 function on_mouse_lbtn_dblclk(x, y, mask) {
+	list_click = brw.listAction(x, y);
+	if(list_click) return;
     doubleClick=true;
     brw.on_mouse("lbtn_dblclk", x_previous_lbtn_up, y_previous_lbtn_up);
 
@@ -6696,6 +7158,9 @@ function on_mouse_rbtn_down(x, y){
 			album_clicked = true;
 			brw.album_Rclicked_index = check__;
 			metadblist_selection = brw.groups[brw.groups_draw[check__]].pl;
+			_menu.AppendMenuItem(MF_STRING, 90, "Play next\tN");
+			_menu.AppendMenuItem(MF_STRING, 91, "Add to queue\tQ");
+			_menu.AppendMenuSeparator();
 
 			var quickSearchMenu = window.CreatePopupMenu();
 			quickSearchMenu.AppendMenuItem(MF_STRING, 30,"Same artist");
@@ -6739,6 +7204,9 @@ function on_mouse_rbtn_down(x, y){
                             if(g_showlist.columns[c].rows[r].check("right", x, y)) {
 
 								metadblist_selection = plman.GetPlaylistSelectedItems(brw.getSourcePlaylist());
+								_menu.AppendMenuItem(MF_STRING, 90, "Play next\tN");
+								_menu.AppendMenuItem(MF_STRING, 91, "Add to queue\tQ");
+								_menu.AppendMenuSeparator();
 
 								var quickSearchMenu = window.CreatePopupMenu();
 								quickSearchMenu.AppendMenuItem(MF_STRING, 34,"Same title");
@@ -6829,6 +7297,12 @@ function on_mouse_rbtn_down(x, y){
 		}
         idx = _menu.TrackPopupMenu(x,y);
         switch(true) {
+			case (idx == 90):
+				EoleQueue.playNext(metadblist_selection);
+				break;
+			case (idx == 91):
+				EoleQueue.add(metadblist_selection);
+				break;
 		    case (idx == 1):
                 draw_settings_menu(x,y,false,(track_clicked || album_clicked));
                 break;
@@ -6920,6 +7394,7 @@ function on_mouse_rbtn_down(x, y){
     }
 }
 function on_mouse_move(x, y, m) {
+	if(browserLetters.mouse("move", x, y)) { g_cursor.x = x; g_cursor.y = y; return; }
 
     if(x == g_cursor.x && y == g_cursor.y && !g_resizing.isResizing()) return;
 	g_cursor.onMouse("move", x, y, m);
@@ -6928,6 +7403,7 @@ function on_mouse_move(x, y, m) {
 	if(!isResizing){
 		g_ishover = (x > 0 && x < ww && y > 0 && y < wh);
 		g_ishover && brw.on_mouse("move", x, y);
+		brw.hoverListAction(x, y);
 
 		if(!g_dragA && !g_dragR && !brw.external_dragging) {
 			// check showList Tracks
@@ -6994,6 +7470,7 @@ function on_mouse_wheel(step, stepstrait, delta){
 	else intern_step = stepstrait/delta;
 
 	if(utils.IsKeyPressed(VK_CONTROL)) { // zoom all elements
+		EoleZoom(intern_step); return;
 		var zoomStep = 1;
 		var previous = globalProperties.fontAdjustement;
 		if(!timers.mouseWheel) {
@@ -7060,6 +7537,7 @@ function on_mouse_wheel(step, stepstrait, delta){
 }
 
 function on_mouse_leave() {
+	browserLetters.mouse("leave");
 	g_resizing.on_mouse("leave", -1, -1);
 	g_cursor.onMouse("leave");
 	if(brw.album_Rclicked_index>-1 && !g_avoid_on_mouse_leave) brw.album_Rclicked_index = -1;
@@ -7175,6 +7653,8 @@ function get_colors() {
 		colors.cover_hoverOverlay = GetGrey(0,155);
 		colors.covergrad_hoverOverlay = GetGrey(0,255);
 		colors.cover_rectline = GetGrey(255,20);
+		colors.modern_card = GetGrey(255,22);
+		colors.modern_subtitle = GetGrey(165);
 		colors.cover_nocover_rectline = GetGrey(255,45);
 		colors.play_bt = GetGrey(255);
 		
@@ -7253,6 +7733,8 @@ function get_colors() {
 		colors.cover_hoverOverlay = GetGrey(0,155);
 		colors.covergrad_hoverOverlay = GetGrey(0,255);
 		colors.cover_rectline = GetGrey(0,25);
+		colors.modern_card = GetGrey(0,18);
+		colors.modern_subtitle = GetGrey(100);
 		colors.cover_nocover_rectline = GetGrey(0,35);
 		colors.play_bt = GetGrey(255);
 		
@@ -7656,6 +8138,16 @@ function on_notify_data(name, info) {
     if (name === "side_panels_resized") { repaintSideResize(); return; }
     if (EoleScaling.onNotify(name, info)) { refreshBrowserScale(); return; }
     switch(name) {
+		case "eole_home":
+			setTimeout(function() { g_history.fullLibrary(); }, 1);
+		break;
+		case "eole_list_glass":
+			try { listGlass = info && info.w > 0 ? gdi.CreateImageFromPixelData(new Uint8Array(info.data.buffer || info.data), info.w, info.h, "bgra32") : null; } catch(e) { listGlass = null; console.log("Eole list: " + e); }
+			window.Repaint();
+		break;
+		case "eole_view_menu":
+			(function(x, y) { setTimeout(function() { if(window.IsVisible) g_headerbar.draw_header_menu(x, y, true); }, 50); })(info.x, info.y); // under its button in the title bar
+		break;
 		case "smoothProgressChanged":
 			window.SetProperty("GLOBAL Smooth progress bars", info === true);
 			applySmoothProgressSetting(info === true);
