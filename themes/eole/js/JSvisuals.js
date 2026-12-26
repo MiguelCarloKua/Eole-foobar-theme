@@ -257,12 +257,12 @@ function EoleVisuals(bytes) {
 			return out;
 		};
 		var shape = function(p, c) { X.poly(floats("poly", p), p.length / 2, c, 1); };
-		var label = Math.round(h * 0.8), stripe = Math.round(h * 0.13), wh = Math.min(label * 0.7, w * 0.3), high = wh * 2, red = tone(0xE2452F, 0.45), cream = tone(0xF4EFC6, 0.3), black = tone(0x14120F, 0.45), all = 256, done = Math.max(0, Math.min(1, m.progress || 0)), bass = 0, i;
+		var top = m.top || 0, inner = h - top, label = top + Math.round(inner * 0.8), stripe = Math.round(inner * 0.13), wh = Math.min(inner * 0.56, w * 0.3), high = wh * 2, red = tone(0xE2452F, 0.45), cream = tone(0xF4EFC6, 0.3), black = tone(0x14120F, 0.45), all = 256, done = Math.max(0, Math.min(1, m.progress || 0)), bass = 0, i;
 		for(i = 0; i < 10; i++) bass += m.levels[i] / 10;
 		reel += dt * 1.9;
-		X.box(0, 0, w, label, red, all);
+		X.box(0, top, w, label - top, red, all);
 		X.box(0, label, w, stripe, cream, all);
-		var ww = Math.min(w * 0.76, wh * 3.44), wx = (w - ww) / 2, wy = (label - wh) / 2, round = high * 0.03, dot = high / 150;
+		var ww = Math.min(w * 0.76, wh * 3.44), wx = (w - ww) / 2, wy = top + (label - top - wh) / 2, round = high * 0.03, dot = high / 150;
 		// the dark window with round corners
 		var brown = tone(0x2A1A14, 0.45), fine = tone(0x8C876C, 0.45), ring = tone(0x2B2824, 0.45);
 		X.box(Math.round(wx + round), Math.round(wy), Math.round(ww - 2 * round), Math.round(wh), black, all);

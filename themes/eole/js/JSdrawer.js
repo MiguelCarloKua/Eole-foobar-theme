@@ -2362,7 +2362,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function askPicture(r) {
 		if(pic.busy || !painter()) return;
-		var original = originalOf(), data = original ? soundWave(0.055) : backdrop == "scope" || backdrop == "lines" || swirls() ? soundWave() : null, m = {type: "frame", original: original, look: ownLook(), kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, unit: EoleScaling.scale(100) / 100, now: Date.now(), progress: fb.IsPlaying && fb.PlaybackLength > 0 ? fb.PlaybackTime / fb.PlaybackLength : 0, minutes: fb.IsPlaying ? Math.ceil(fb.PlaybackLength / 60) : 15};
+		var original = originalOf(), data = original ? soundWave(0.055) : backdrop == "scope" || backdrop == "lines" || swirls() ? soundWave() : null, m = {type: "frame", original: original, look: ownLook(), kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, top: backdrop == "tape" ? tapeHead(r) || px(48) : 0, unit: EoleScaling.scale(100) / 100, now: Date.now(), progress: fb.IsPlaying && fb.PlaybackLength > 0 ? fb.PlaybackTime / fb.PlaybackLength : 0, minutes: fb.IsPlaying ? Math.ceil(fb.PlaybackLength / 60) : 15};
 		if(m.w < 8 || m.h < 8) return;
 		pic.asked = Date.now();
 		pic.busy = true;
@@ -2402,7 +2402,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	setTimeout(function() { window.NotifyOthers("eole_karaoke_request", 0); }, 2500);
 	function drawLyricsBar(gr, r) {
 		var back = lyricsBack(), ink = brightScene() ? GetGrey(20) : nowPlaying || dark || darkScene() || xmbScene() ? GetGrey(255) : GetGrey(20), h = px(48), s = px(32), x = r.x + r.w - s - px(18), y = r.y + px(8), k = s / 32, t = 1.5 * k, hint = "", bx = x;
-		if(swirls() || backdrop == "scope") gr.FillSolidRect(r.x, r.y, r.w - px(10), h, alpha(back, 0.75)); else if(!xmbScene() || lyricsScroll.pos > 0) gr.FillSolidRect(r.x, r.y, r.w - px(10), h, back);
+		if(tapeHead(r)) { back = RGB(36, 82, 62); ink = GetGrey(255); gr.FillSolidRect(r.x, r.y, r.w, h, back); } else if(swirls() || backdrop == "scope") gr.FillSolidRect(r.x, r.y, r.w - px(10), h, alpha(back, 0.75)); else if(!xmbScene() || lyricsScroll.pos > 0) gr.FillSolidRect(r.x, r.y, r.w - px(10), h, back);
 		if(full && windowed) zone("l-move", r.x, r.y, r.w, h, null, {cursor: IDC_ARROW, down: function() { fb.Window.MoveStart(); }});
 		var line = function(a, b, c, d) { gr.DrawLine(bx + a * k, y + b * k, bx + c * k, y + d * k, t, ink); };
 		var button = function(key, label, run) {
@@ -2441,18 +2441,35 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		gr.SetSmoothingMode(0);
 		var lw = hint ? gr.CalcTextWidth(hint, fonts.small) + px(6) : 0;
 		if(hint) text(gr, hint, fonts.small, ink, bx - lw - px(6), y, lw, s, DT_RIGHT);
-		text(gr, nowPlaying && plman.PlayingPlaylist >= 0 ? listName(plman.PlayingPlaylist) : "Lyrics", fonts.semi, ink, r.x + px(24), y, bx - lw - px(12) - r.x - px(24), s);
+		text(gr, nowPlaying && plman.PlayingPlaylist >= 0 ? listName(plman.PlayingPlaylist) + (tapeHead(r) && place && place.list == plman.PlayingPlaylist ? "   (" + (place.index + 1) + "/" + plman.PlaylistItemCount(place.list) + ")" : "") : "Lyrics", fonts.semi, ink, r.x + px(24), y, bx - lw - px(12) - r.x - px(24), s);
 	}
 	function karaokeAway() { if(karaokeOn && !self.lyricsArea && !small.on) window.NotifyOthers("eole_karaoke", 0); }
+	/* The cassette has the song on top, as on the PSP: the cover, title and artist, and the format. The words pass below it. */
+	var tapeOf = {handle: null, kind: ""};
+	function tapeHead(r) { return backdrop == "tape" && nowPlaying && r.h > px(330) ? px(48) + Math.round(Math.max(px(76), Math.min(px(132), r.h * 0.15))) : 0; }
+	function drawTapeHead(gr, r) {
+		var head = tapeHead(r);
+		if(!head) return;
+		var top = r.y + px(48), h = head - px(48), pad = px(24), gap = px(12), size = h - 2 * gap, tx = r.x + pad + size + px(18), right = r.x + r.w - pad - px(10), large = h > px(100), first = Math.round((h - 2 * gap) * 0.54), mid = top + gap + first, handle = nowPlaying.handle;
+		if(!tapeOf.handle || !tapeOf.handle.Compare(handle)) tapeOf = {handle: handle, kind: fb.TitleFormat("[%codec%]").EvalWithMetadb(handle).split(/[ \/(]/)[0].toUpperCase().slice(0, 7)};
+		gr.FillSolidRect(r.x, top, r.w, h, RGB(38, 42, 34));
+		gr.FillSolidRect(r.x, top + h - Math.max(1, px(2)), r.w, Math.max(1, px(2)), RGB(18, 20, 16));
+		cover(gr, albumId(nowPlaying), handle, r.x + pad, top + gap, size, false);
+		text(gr, nowPlaying.title, large ? fonts.sing : fonts.title, GetGrey(255), tx, top + gap, right - tx, first - px(4));
+		gr.FillSolidRect(tx, mid, right - tx, Math.max(1, px(1)), RGB(196, 192, 160));
+		var bw = tapeOf.kind ? gr.CalcTextWidth(tapeOf.kind, fonts.semi) + px(20) : 0, bh = Math.min(px(24), size - first - px(6)), by = mid + Math.round((top + h - gap - mid - bh) / 2) + px(2);
+		if(bw) { round(gr, right - bw, by, bw, bh, px(4), RGB(236, 230, 190)); text(gr, tapeOf.kind, fonts.semi, RGB(26, 24, 18), right - bw, by, bw, bh, DT_CENTER); }
+		text(gr, nowPlaying.artist, large ? fonts.head : fonts.semi, RGB(226, 224, 206), tx, mid + px(3), right - tx - bw - px(12), top + h - gap - mid);
+	}
 	function drawLyricsView(gr) {
 		var r = self.lyricsArea, id = nowPlaying ? albumId(nowPlaying) : "";
 		if(nowPlaying && covers[id + "|240"] === undefined) coverQueue.push({key: id + "|240", handle: nowPlaying.handle, size: 240, circle: false});
 		var back = lyricsBack(), light = brightScene() ? GetGrey(12) : nowPlaying || dark || darkScene() || xmbScene() ? GetGrey(255) : GetGrey(20);
 		if(pictureReady(r)) {} else if(full) gr.FillSolidRect(r.x, r.y, r.w, r.h, back); else round(gr, r.x, r.y, r.w, r.h, px(9), back);
 		drawSpectrum(gr, r, back);
-		var font = full ? fonts.singFull : fonts.sing, pad = full ? Math.round(r.w * 0.17) : Math.max(px(24), Math.min(px(72), Math.round(r.w * 0.08))), w = r.w - 2 * pad, box = {x: r.x, y: r.y, w: r.w, h: r.h}, dim = nowPlaying || darkScene() || xmbScene() ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" || backdrop == "wings" || backdrop == "burst" || backdrop == "tape" ? 0.68 : darkScene() ? 0.55 : brightScene() ? 0.5 : 0.42) : col.sub;
+		var font = full ? fonts.singFull : fonts.sing, pad = full ? Math.round(r.w * 0.17) : Math.max(px(24), Math.min(px(72), Math.round(r.w * 0.08))), w = r.w - 2 * pad, head = tapeHead(r), box = {x: r.x, y: r.y + head, w: r.w, h: r.h - head}, dim = nowPlaying || darkScene() || xmbScene() ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" || backdrop == "wings" || backdrop == "burst" || backdrop == "tape" ? 0.68 : darkScene() ? 0.55 : brightScene() ? 0.5 : 0.42) : col.sub;
 		if(!lyrics.lines) {
-			text(gr, !nowPlaying ? "Play a song to see its lyrics" : lyricsSearching ? "Looking for the lyrics\u2026" : "No lyrics found for this song", font, light, r.x + pad, r.y + Math.round(r.h * 0.4), w, Math.round(fonts.size * 4.6));
+			if(!head) text(gr, !nowPlaying ? "Play a song to see its lyrics" : lyricsSearching ? "Looking for the lyrics\u2026" : "No lyrics found for this song", font, light, r.x + pad, r.y + Math.round(r.h * 0.4), w, Math.round(fonts.size * 4.6));
 			return;
 		}
 		var lh = Math.round(fonts.size * (full ? 4.4 : 3.1)), gap = Math.round(fonts.size * (full ? 1.5 : 0.9)), key = [w, full, fonts.size, lyrics.lines.length, lyrics.lines[0].text, id].join("|");
@@ -2462,13 +2479,13 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			lyricsLayout.height = at;
 			lyrics.moved = true;
 		}
-		var top = lyrics.timed ? Math.round(r.h * 0.38) : px(40), rows = lyricsLayout.rows;
+		var top = lyrics.timed ? head + Math.round((r.h - head) * 0.38) : head + px(40), rows = lyricsLayout.rows;
 		lyricsScroll.limit(top + lyricsLayout.height + Math.round(r.h * (lyrics.timed ? 0.5 : 0.1)) - r.h);
 		if(lyrics.moved && Date.now() > lyricsHeld) { lyrics.moved = false; if(lyrics.timed) lyricsScroll.to(rows[Math.max(0, lyrics.current)].y, "lyricsArea"); }
 		var pos = Math.round(lyricsScroll.pos);
 		rows.forEach(function(row, i) {
 			var y = r.y + top + row.y - pos;
-			if(y > r.y + r.h || y + row.h < r.y) return;
+			if(y > r.y + r.h || y + row.h < r.y + head) return;
 			var over = lyrics.timed && zone("l-" + i, r.x + pad, y, w, row.h, box, {click: function() { lyricsHeld = 0; fb.PlaybackTime = lyrics.lines[i].time; lyrics.moved = true; self.lyricsTick(); }});
 			var ink = !lyrics.timed ? wordsTone(back, 0.9) : i == lyrics.current ? light : over ? wordsTone(back, 0.8) : i < lyrics.current ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" || backdrop == "wings" || backdrop == "burst" || backdrop == "tape" ? 0.78 : darkScene() ? 0.68 : 0.55) : dim;
 			row.parts.forEach(function(part, n) { text(gr, part.trim(), font, ink, r.x + pad, y + n * lh, w + px(8), lh, DT_LEFT, true); });
@@ -6258,7 +6275,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 28, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 29, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
@@ -6396,7 +6413,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var f = self.frame;
 		partNow = "main";
 		if(self.page) { seen = [f.main.y, f.main.y + f.main.h]; try { drawPage(gr); } finally { seen = null; } corners(gr, f.main); }
-		else if(self.lyricsArea) { drawLyricsView(gr); drawLyricsBar(gr, self.lyricsArea); if(!full) corners(gr, f.main); }
+		else if(self.lyricsArea) { drawLyricsView(gr); drawTapeHead(gr, self.lyricsArea); drawLyricsBar(gr, self.lyricsArea); if(!full) corners(gr, f.main); }
 		else if(glassOn()) { surf(gr, "page", f.main.x, f.main.y, f.main.w, f.main.h); corners(gr, f.main); }
 		else round(gr, f.main.x, f.main.y, f.main.w, f.main.h, px(9), col.page);
 		partNow = "";
