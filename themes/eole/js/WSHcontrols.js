@@ -239,15 +239,16 @@ function layoutCenteredBar(w) {
 	progress_margin_left = center - half;
 	progress_margin_right = w - center - half;
 
-	volume_vars.width = px(96);
-	volume_vars.margin_right = px(24);
+	var short = w + coverWidth < px(960); // a shorter slider leaves room for the DJ and the lyrics
+	volume_vars.width = px(short ? 56 : 96);
+	volume_vars.margin_right = px(short ? 12 : 24);
 	volume_vars.margin_left = w - volume_vars.margin_right - volume_vars.width;
 	volume_vars.margin_top = Math.round(wh / 2);
 	VolumeSliderActive = true;
-	var x = volume_vars.margin_left - px(38), y = Math.round((wh - px(32)) / 2), limit = center + Math.max(half + px(52), px(150));
+	var x = volume_vars.margin_left - px(38), y = Math.round((wh - px(32)) / 2), limit = center + Math.max(half + px(44), px(150));
 	var roomy = w + coverWidth >= px(800); // the queue and the lyrics matter more than the volume slider
 	if(!roomy) { volume_vars.margin_left = w + px(400); x = w - px(44); }
-	[["Volume", roomy], ["Queue", true], ["Lyrics", true], ["Karaoke", false], ["Tune", true], ["Compact", true], ["Rating", properties.displayRating], ["playRandom", properties.displayPlayRandom], ["Equalizer", properties.displayEqualizer],
+	[["Volume", roomy], ["Queue", true], ["Lyrics", true], ["Dj", true], ["Karaoke", false], ["Tune", true], ["Compact", true], ["Rating", properties.displayRating], ["playRandom", properties.displayPlayRandom], ["Equalizer", properties.displayEqualizer],
 	 ["Device", properties.displayDevice], ["Scheduler", properties.displayScheduler], ["Open", properties.displayOpen], ["More", properties.displayMore]].forEach(function(item) {
 		var button = buttons_right[item[0]];
 		var fits = item[1] && x >= limit;
@@ -259,7 +260,7 @@ function layoutCenteredBar(w) {
 	if(centeredBar.phone) { // a narrow window or the compact player: the buttons on the right, a thin line below
 		var row = [buttons.Prev, buttons.Pause, buttons.Next], left = w - px(28), mid = px(30);
 		if(w > px(330)) { row.unshift(buttons_right.Shuffle); row.push(buttons_right.Repeat); }
-		["Shuffle", "Repeat", "Volume", "Queue", "Lyrics", "Karaoke", "Tune", "Compact", "Rating", "playRandom", "Equalizer", "Device", "Scheduler", "Open", "More"].forEach(function(name) { if(buttons_right[name]) buttons_right[name].x = w + px(200); });
+		["Shuffle", "Repeat", "Volume", "Queue", "Lyrics", "Dj", "Karaoke", "Tune", "Compact", "Rating", "playRandom", "Equalizer", "Device", "Scheduler", "Open", "More"].forEach(function(name) { if(buttons_right[name]) buttons_right[name].x = w + px(200); });
 		row.reverse().forEach(function(button, n) {
 			var size = button === buttons.Pause ? px(36) : px(32);
 			if(n) left -= button === buttons.Pause || row[n - 1] === buttons.Pause ? px(39) : px(34);
@@ -427,7 +428,10 @@ function applyPlayMode() {
 	if(order != now) plman.PlaybackOrder = order;
 	tellPlayMode();
 }
-function on_playback_order_changed(order) { readPlayOrder(order); }
+function on_playback_order_changed(order) {
+	if(djOn) { if(order != 0) setTimeout(function() { if(djOn && plman.PlaybackOrder != 0) plman.PlaybackOrder = 0; }, 0); return; }
+	readPlayOrder(order);
+}
 readPlayOrder(plman.PlaybackOrder);
 // Karaoke is done by the foo_eole component, which adds these two commands to the Playback menu.
 var karaoke = { on: false };
@@ -1023,12 +1027,12 @@ function build_buttons(){
 		},false,false,random_img,random_img_hover),
 		Shuffle: new SimpleButton(-button_right_m-(button_width+button_padding)*(displayed_button++), buttons_right_top_m, button_width, controlsPx(32), "Shuffle", "Shuffle on/off"+"\n"+"(double click to randomize playing playlist)",false, function () {
 			g_tooltip.Deactivate();
-			if(centeredBar.active) { playMode.shuffle = !playMode.shuffle; applyPlayMode(); return; }
+			if(centeredBar.active) { if(!djOn) { playMode.shuffle = !playMode.shuffle; applyPlayMode(); } return; }
 			old_playback_order = plman.PlaybackOrder;
 			if(plman.PlaybackOrder!=4 && plman.PlaybackOrder!=3 && plman.PlaybackOrder!=5 && plman.PlaybackOrder!=6) plman.PlaybackOrder=4;
 			else plman.PlaybackOrder=0;
 		}, function () {
-			if(centeredBar.active) { playMode.shuffle = !playMode.shuffle; applyPlayMode(); return; } // two quick clicks are two clicks
+			if(centeredBar.active) { if(!djOn) { playMode.shuffle = !playMode.shuffle; applyPlayMode(); } return; } // two quick clicks are two clicks
 			plman.PlaybackOrder = old_playback_order;
 			wait_for_randomization=true;
 			if(!timers.waitForRandomization) {
@@ -1044,7 +1048,7 @@ function build_buttons(){
 		},shuffle_img,shuffle_img_hover),
 		Repeat: new SimpleButton(-button_right_m-(button_width+button_padding)*(displayed_button++), buttons_right_top_m, button_width, controlsPx(32), "Repeat", "Repeat mode",false, function () {
 			g_tooltip.Deactivate();
-			if(centeredBar.active) { playMode.repeat = (playMode.repeat + 1) % 3; applyPlayMode(); return; }
+			if(centeredBar.active) { if(!djOn) { playMode.repeat = (playMode.repeat + 1) % 3; applyPlayMode(); } return; }
 			if(plman.PlaybackOrder==0 && !properties.playandrandom && properties.repeatRandom) {
 				properties.playandrandom = true;
 				window.SetProperty("GLOBAL play and random",properties.playandrandom);
@@ -1070,6 +1074,10 @@ function build_buttons(){
 			g_tooltip.Deactivate();
 			toggleLyricsPanel();
 		},false,makeControlIcon(controlIconShapes.Lyrics, colors.normal_txt_secondary),makeControlIcon(controlIconShapes.Lyrics, colors.normal_txt)),
+		Dj: new SimpleButton(-9999, 0, controlsPx(32), controlsPx(32), "Dj", "DJ\nClick for a new random set list", false, function () {
+			g_tooltip.Deactivate();
+			window.NotifyOthers("eole_dj_fresh", 1);
+		},false,makeControlIcon(function() {}, 0),makeControlIcon(function() {}, 0)),
 		Tune: new SimpleButton(-9999, 0, controlsPx(32), controlsPx(32), "Tune", "Equalizer", false, function () {
 			g_tooltip.Deactivate();
 			window.NotifyOthers("eole_equalizer", 1);
@@ -1114,7 +1122,7 @@ function build_buttons(){
 	if(!properties.displayMore){
 		buttons_right.More.changeState(ButtonStates.hide);
 	}
-	if(!centeredBar.active) ["Queue", "Lyrics", "Karaoke", "Tune", "Compact"].forEach(function(name) { buttons_right[name].changeState(ButtonStates.hide); });
+	if(!centeredBar.active) ["Queue", "Lyrics", "Dj", "Karaoke", "Tune", "Compact"].forEach(function(name) { buttons_right[name].changeState(ButtonStates.hide); });
 	displayed_button = 0;
 	for (var i in buttons_right) {
 		if(buttons_right[i].state != ButtonStates.hide) buttons_right[i].x = -button_right_m-(button_width+button_padding)*(displayed_button++);
@@ -1503,7 +1511,8 @@ function on_mouse_lbtn_down(x,y,m){
 
 	if(!seekClick && overBarHeart(x, y)) { g_tooltip.Deactivate(); toggleBarHeart(); }
 	else if(!seekClick && is_hover_track_info(x,y)) {
-		showNowPlaying();
+		if(centeredBar.active && layout_state.isEqual(0) && fb.IsPlaying) { g_tooltip.Deactivate(); songMenu(x); }
+		else showNowPlaying();
 	}
 
 	//Progress
@@ -1548,7 +1557,7 @@ function on_mouse_lbtn_up(x,y,m){
 	mouse_dble_clic = false;
 }
 function on_mouse_lbtn_dblclk(x, y) {
-	if(!overBarHeart(x, y) && is_hover_track_info(x,y)) {
+	if(!overBarHeart(x, y) && is_hover_track_info(x,y) && !(centeredBar.active && layout_state.isEqual(0))) {
 		showNowPlaying(true);
 	}
     if (cur_btn) {
@@ -1556,7 +1565,15 @@ function on_mouse_lbtn_dblclk(x, y) {
         window.Repaint();
     }
 }
+// The menus of the song and of the DJ are drawn by the layout container, above this bar.
+function fromLeft(x) { return x + (coverpanel_state_big.isActive() ? wh : 0); }
+function songMenu(x) { window.NotifyOthers("eole_song_menu", fromLeft(x)); }
+function on_char(code) { window.NotifyOthers("eole_menu_char", code); }
 function on_mouse_rbtn_up(x, y){
+	if(centeredBar.active && layout_state.isEqual(0)) {
+		if(buttons_right.Dj.containXY(x, y)) { g_tooltip.Deactivate(); window.NotifyOthers("eole_dj_menu", fromLeft(x)); return true; }
+		if(fb.IsPlaying && is_hover_track_info(x, y)) { g_tooltip.Deactivate(); songMenu(x); return true; }
+	}
 	draw_controls_menu(x,y);
 	return true;
 }
@@ -2196,7 +2213,9 @@ function on_notify_data(name, info) {
 			window.Repaint();
 		break;
 		case "eole_neighbours": try { neighbours = JSON.parse(info); } catch(e) {} break;
+		case "eole_dj_state": setDjOn(!!info); break;
 		case "eole_play_switch": // from the compact player
+			if(djOn) break;
 			if(info == "shuffle") playMode.shuffle = !playMode.shuffle; else playMode.repeat = (playMode.repeat + 1) % 3;
 			applyPlayMode();
 		break;
@@ -3947,9 +3966,33 @@ function accentIcon(img) {
 	if(!accent_icons.has(img)) accent_icons.set(img, img.CreateShapeMask(accent_colour));
 	return accent_icons.get(img);
 }
+/* While the DJ plays, its sets are played in their order: shuffle and repeat rest, and are put back afterwards, also after a restart. */
+var djOn = window.GetProperty("PLAY before DJ", "") !== "";
+function setDjOn(on) {
+	if(on && !window.GetProperty("PLAY before DJ", "")) window.SetProperty("PLAY before DJ", JSON.stringify({shuffle: playMode.shuffle, repeat: playMode.repeat}));
+	djOn = on;
+	if(on) { playMode.shuffle = false; playMode.repeat = 0; applyPlayMode(); return; }
+	var kept = window.GetProperty("PLAY before DJ", "");
+	if(!kept) { window.Repaint(); return; }
+	window.SetProperty("PLAY before DJ", "");
+	try { kept = JSON.parse(kept); playMode.shuffle = !!kept.shuffle; playMode.repeat = Number(kept.repeat) || 0; } catch(e) {}
+	applyPlayMode();
+}
+setTimeout(function() { window.NotifyOthers("eole_dj_state_request", 0); }, 1500);
+function drawDjButton(gr, x, y, size, near) { // the ring of the DJ on blue; its little line below shows that it plays
+	var d = size * 0.84, left = x + (size - d) / 2, top = y + (size - d) / 2, blue = near ? RGB(40, 112, 232) : RGB(17, 88, 204), ring = RGB(30, 215, 96), r = d * 0.5, c = left + d / 2, m = top + d / 2;
+	gr.SetSmoothingMode(2);
+	gr.FillEllipse(left, top, d, d, blue);
+	gr.FillEllipse(c - r / 2, m - r / 2, r, r, ring);
+	gr.FillEllipse(c - r * 0.35 - d * 0.02, m - r * 0.35 + d * 0.025, r * 0.7, r * 0.7, blue);
+	gr.SetSmoothingMode(0);
+}
 var neighbours = {next: "", prev: ""}; // the songs around the playing one, told by the layout container
 function tipOf(button) {
 	if(!centeredBar.active || !layout_state.isEqual(0)) return button.tooltip_text;
+	switch(button.text) {
+		case "Shuffle": case "Repeat": if(djOn) return "The DJ plays its sets in order";
+	}
 	switch(button.text) {
 		case "Shuffle": return playMode.shuffle ? "Disable shuffle" : "Enable shuffle";
 		case "Repeat": return ["Enable repeat", "Enable repeat one", "Disable repeat"][playMode.repeat];
@@ -4112,15 +4155,22 @@ function SimpleButton(x, y, w, h, text, tooltip_text, fonDown, fonUp, fonDbleCli
 			case ButtonStates.hide:
 				return;
         }
+        if(this.text=="Dj") {
+			var grow = EolePop.scale(this, Date.now()), bs = this.w * grow, line = controlsPx(12);
+			drawDjButton(gr, real_x_position + (this.w - bs) / 2, this.y + (this.h - bs) / 2, bs, this.state!=ButtonStates.normal);
+			if(djOn && fb.IsPlaying) gr.FillSolidRect(real_x_position + Math.round((this.w - line) / 2), this.y + this.h + controlsPx(1), line, Math.max(2, controlsPx(2)), accent_colour);
+			return;
+		}
         if(this.text=="Play" && centeredBar.active) {
 			drawRoundPlay(gr, real_x_position, this.y, this.w, EolePop.scale(this, Date.now()), this.state!=ButtonStates.normal);
 			return;
 		}
         var turnedOn = (this.text=="Tune" && equalizerOn) || (this.text=="Queue" && (rightPanelView=="queue" || rightPanelView=="recent")) || (this.text=="Lyrics" && main_panel_state.isEqual(4) && !pageOnTop) || (this.text=="Karaoke" && karaoke.on) || (this.text=="Shuffle" && (centeredBar.active ? playMode.shuffle : plman.PlaybackOrder>=3)) || (this.text=="Repeat" && (centeredBar.active ? playMode.repeat>0 : plman.PlaybackOrder==1 || plman.PlaybackOrder==2));
         var barShape = centeredBar.active && (this.text=="Repeat" && playMode.repeat==2 ? "RepeatOne" : ["Shuffle", "Repeat", "Prev", "Next"].indexOf(this.text) >= 0 && this.text);
-        if(barShape) b_img = barIcon(barShape, turnedOn ? accent_colour : this.state==ButtonStates.normal ? colors.normal_txt_secondary : colors.normal_txt);
+        var resting = djOn && centeredBar.active && (this.text=="Shuffle" || this.text=="Repeat"); // the DJ keeps its own order
+        if(barShape) b_img = barIcon(barShape, turnedOn ? accent_colour : resting ? colors.normal_txt_secondary : this.state==ButtonStates.normal ? colors.normal_txt_secondary : colors.normal_txt);
         else if(turnedOn) b_img = accentIcon(this.N_img);
-        EolePop.draw(gr, this, b_img, real_x_position, this.y, this.w, this.h, 255);
+        EolePop.draw(gr, this, b_img, real_x_position, this.y, this.w, this.h, resting ? 90 : 255);
         if(turnedOn) {
             var dot = controlsPx(4);
             gr.SetSmoothingMode(2);

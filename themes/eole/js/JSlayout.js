@@ -201,7 +201,8 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
     function updateLayout(dragging) {
         var state = layoutState();
         var top = !state.compacttitlebar || state.layout_state !== 0 ? 64 : state.compacttitlebar === 1 ? 36 : 50;
-        var live = null;
+        var live = null, tight = shell && state.layout_state === 0 && !state.full_lyrics && shell.tight();
+        if (tight) top = Math.min(top, 42);
         if (state.full_lyrics) { top = 0; live = state; }
         else if (shell && state.layout_state === 0) { // child panels wait for the end of a slide
             live = Object.assign({}, state);
@@ -209,7 +210,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
             state.right_px = shell.rightWidth(window.Width, true);
         }
         var alone = shell && state.layout_state === 0 && shell.compactOn(); // the compact player draws its own buttons
-        var bar = alone ? 0 : EoleScaling.scale(EoleLayout.controlsHeight(state));
+        var bar = alone ? 0 : EoleScaling.scale(tight ? 60 : EoleLayout.controlsHeight(state));
         var plan = EoleLayout.calculate(eoleContainer, window.Width, window.Height, state, EoleScaling.scale(40), EoleScaling.scale(top), bar);
         if (shell) shell.barTop = state.layout_state === 0 ? window.Height - (state.edge_px || 0) - bar : 0;
         if (alone) Object.keys(plan).forEach(function (name) { plan[name].visible = false; });

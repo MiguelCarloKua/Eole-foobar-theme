@@ -1,7 +1,7 @@
 {
-	"version": 34,
-	"file": "eole-new-look-34.zip",
-	"size": 824905,
-	"sha256": "9055ce9291f23c24a4beb970894856f0569ceba50362d9e89f318045d953ce27",
-	"note": "the DJ talks at every change of song, videoke lyrics, many more mixes"
+	"version": 35,
+	"file": "eole-new-look-35.zip",
+	"size": 831731,
+	"sha256": "efae5981f330c6fbb0e1d049ec0044e823461f2cfe94f7f0e7b50d5d6ea1324a",
+	"note": "DJ button in the player bar, song menu, library sort and view, small windows, ALAC"
 }
