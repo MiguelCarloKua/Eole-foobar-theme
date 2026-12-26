@@ -584,7 +584,7 @@ function EoleShell(relayout) {
 			if(page && page.query) runSearch(page.query, true);
 			else if(page && page.source.type == "all") openPage(allSongs(), true);
 			else if(page && page.source.type == "home") { homeParts = null; }
-			else if(page && ["playlist", "mix", "settings", "shelf", "ask", "tools"].indexOf(page.source.type) < 0) {
+			else if(page && ["playlist", "mix", "settings", "shelf", "ask", "tools", "grid"].indexOf(page.source.type) < 0) {
 				var list = getLibrary()[page.source.type == "album" ? "albums" : "artists"].filter(function(e) { return e.key == page.source.key; })[0];
 				if(list) openPage(list, true); else self.closePage();
 			}
@@ -1067,10 +1067,13 @@ function EoleShell(relayout) {
 	}
 	function setDrawer(state) { creating = false; drawer_state.setValue(state, false); relayout(); }
 	function toggleRail() { setDrawer(drawer_state.isEqual(1) ? 2 : 1); }
-	// The library icon makes the drawer one step smaller: full, covers only, hidden. The button next to Home brings it back.
+	// The library icon switches between the full drawer and only the covers. Where there is little room the drawer is narrow by itself, and wide only when asked for.
+	var wideAnyway = false;
 	function shrinkDrawer() {
 		if(sheet == "library") openSheet("");
-		else setDrawer(rail() ? 0 : 1);
+		else if(rail()) { wideAnyway = true; setDrawer(2); }
+		else if(wideAnyway && littleRoom(window.Width)) { wideAnyway = false; relayout(); }
+		else { wideAnyway = false; setDrawer(1); }
 	}
 	function drawDrawer(gr) {
 		var d = self.drawer;
@@ -1087,7 +1090,7 @@ function EoleShell(relayout) {
 	}
 	function drawDrawerHead(gr, d) {
 		var narrow = rail(), pad = px(narrow ? 16 : 14), y = d.y + px(10);
-		var on = zone("d-toggle", d.x + px(6), y, narrow ? d.w - px(12) : px(140), px(30), null, {tip: narrow ? "Hide your library" : "Collapse your library", click: shrinkDrawer});
+		var on = zone("d-toggle", d.x + px(6), y, narrow ? d.w - px(12) : px(140), px(30), null, {tip: narrow ? "Open your library" : "Collapse your library", click: shrinkDrawer});
 		libraryIcon(gr, d.x + (narrow ? Math.round((d.w - px(17)) / 2) : pad), y + px(7), on ? col.text : col.sub);
 		if(!narrow) {
 			text(gr, "Your Library", fonts.semi, on ? col.text : dark ? GetGrey(220) : col.text, d.x + pad + px(26), y, d.w - pad - px(26) - (d.w >= px(215) ? px(98) : px(44)), px(30));
@@ -1100,12 +1103,13 @@ function EoleShell(relayout) {
 		y += px(38);
 		if(!narrow) {
 			var x = d.x + pad, chipH = px(26);
-			[["playlists", "Playlists"], ["albums", "Albums"], ["artists", "Artists"]].forEach(function(c) {
-				var w = gr.CalcTextWidth(c[1], fonts.chip) + px(20), active = tab == c[0];
+			var chips = [["playlists", "Playlists"], ["albums", "Albums"], ["artists", "Artists"]], room = d.w - 2 * pad - 2 * px(7), hem = Math.max(px(6), Math.min(px(20), Math.floor((room - chips.reduce(function(a, c) { return a + gr.CalcTextWidth(c[1], fonts.chip); }, 0)) / 3))), chipFont = hem > px(6) ? fonts.chip : fonts.small; // all three fit, also in a narrow drawer
+			chips.forEach(function(c) {
+				var w = gr.CalcTextWidth(c[1], chipFont) + hem, active = tab == c[0];
 				if(x + w > d.x + d.w - px(4)) return;
 				var h = zone("chip-" + c[0], x, y, w, chipH, null, {click: function() { setTab(c[0]); }});
 				round(gr, x, y, w, chipH, chipH, active ? col.chipOn : h ? col.line : col.chip);
-				text(gr, c[1], fonts.chip, active ? col.chipOnText : col.text, x, y, w, chipH, DT_CENTER);
+				text(gr, c[1], chipFont, active ? col.chipOnText : col.text, x, y, w, chipH, DT_CENTER);
 				x += w + px(7);
 			});
 			y += chipH + px(8);
@@ -1465,7 +1469,7 @@ function EoleShell(relayout) {
 			{label: "Add to queue", icon: "queue", key: "Q", run: function() { EoleQueue.add(list()); }},
 			{label: "Add to playlist", icon: "plus", key: "P", sub: addItems(list, e.type == "album" || e.type == "artist" ? e.name : "")},
 			{line: true},
-			{label: "Edit info of the songs", icon: own ? "" : "pencil", key: "T", run: function() { openTools("edit", entryTracks(e), e.name); }},
+			{label: "Edit info of the songs", icon: own ? "" : "pencil", key: "T", run: function() { openGrid(entryTracks(e), e.name); }},
 			convertItem(function() { return entryTracks(e); }, e.name),
 			e.type == "all" ? null : {line: true},
 			mine && {label: "Add songs", key: "F", run: function() { openPage(e); finder = {open: true, text: "", active: false, name: e.name}; finderFocus(true); }},
@@ -1504,6 +1508,7 @@ function EoleShell(relayout) {
 				}},
 				{line: true},
 				{label: "Edit info", icon: "pencil", key: "E", run: function() { editTags(picks); }},
+				{label: "Edit in a table", key: "T", run: function() { openGrid(picks, songs); }},
 				convertItem(function() { return picks; }, songs)
 			], x, y);
 			return;
@@ -1537,7 +1542,7 @@ function EoleShell(relayout) {
 	function quickFocus(on) { focusOn(on ? quick : null); }
 	function focusOn(field) {
 		var on = !!field;
-		finder.active = quick.active = seek.active = ask.active = tools.active = false;
+		finder.active = quick.active = seek.active = ask.active = tools.active = grid.active = false;
 		if(on) field.active = true;
 		caretOn = true;
 		clearInterval(caretTimer);
@@ -1767,24 +1772,25 @@ function EoleShell(relayout) {
 	}
 	function alive(step) { return !step.page || step.page.source.type != "playlist" || !!sameList(step.page.source); }
 	function finderFocus(on) {
-		quick.active = seek.active = ask.active = tools.active = false;
+		quick.active = seek.active = ask.active = tools.active = grid.active = false;
 		finder.active = on;
 		caretOn = true;
 		clearInterval(caretTimer);
 		if(on) caretTimer = setInterval(function() { caretOn = !caretOn; if(!page) finderFocus(false); repaint(self.page); }, 530);
 		repaint(self.page);
 	}
-	this.find = function() { if(page && !page.query && page.tracks.length) quickFocus(true); };
+	this.find = function() { if(onGrid()) { gridCommit(true); focusOn(grid); return; } if(page && !page.query && page.tracks.length) quickFocus(true); };
 	this.typed = function(code) {
 		if(menuLevels.length) { if(code >= 32) menuKey(code); return; }
 		if(modal && modal.form) { formTyped(code); return; }
 		if(modal) return;
-		var field = quick.active ? quick : seek.active ? seek : ask.active ? ask : tools.active ? tools : null;
+		if(grid.cell && onGrid()) { gridTyped(code); return; }
+		var field = quick.active ? quick : seek.active ? seek : ask.active ? ask : tools.active ? tools : grid.active ? grid : null;
 		if(field && page) {
 			if(code == 8) field.text = field.text.slice(0, -1);
 			else if(code == 127) field.text = field.text.replace(/\s*\S+\s*$/, "");
 			else if(code == 22) field.text += String(utils.GetClipboardText() || "").replace(/\s+/g, " ").slice(0, 100);
-			else if(code == 13) { if(field === ask) askNow(); else if(field !== tools && page.rows.length) playRows(page.rows, 0); return; }
+			else if(code == 13) { if(field === ask) askNow(); else if(field !== tools && field !== grid && page.rows.length) playRows(page.rows, 0); return; }
 			else if(code >= 32) field.text = (field.text + String.fromCharCode(code)).slice(0, 400);
 			else return;
 			field.changed();
@@ -1891,6 +1897,7 @@ function EoleShell(relayout) {
 		var pad = px(p.w < px(420) ? 16 : 24), x = p.x + pad, w = p.w - 2 * pad, box = {x: p.x, y: p.y, w: p.w, h: p.h}, pos = Math.round(pageScroll.pos), y = p.y + px(tight() ? 10 : 16) - pos, rowH = rowHeight(), headH = px(36);
 		if(page.source.type == "settings") { drawSettings(gr, p, x, y, w, box, pos); return; }
 		if(page.source.type == "ask") { drawAsk(gr, p, x, y, w, box, pos); return; }
+		if(page.source.type == "grid") { drawGrid(gr, p); return; }
 		if(page.source.type == "tools") { drawTools(gr, p, x, y, w, box, pos); return; }
 		if(page.source.type == "shelf") { drawShelfPage(gr, p, x, y, w, box, pos); return; }
 		if(page.source.type == "artist") { drawArtist(gr, p, x, w, box, pos); return; }
@@ -2825,9 +2832,9 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(top + photoH > y) {
 			round(gr, x, y, w, Math.max(0, top + photoH - y), px(9), GetGrey(0));
 			gr.FillSolidRect(x, y + px(9), w, Math.max(0, top + photoH - y - px(9)), GetGrey(0));
-			var vis = Math.max(0, y - top);
+			gr.PushClip(x, y, w, h);
 			artistCover(gr, modal.name, modal.key, modal.handle, x + Math.round((w - size) / 2), top, size, false);
-			if(vis) gr.FillSolidRect(x, y - vis - 1, w, vis + 1, col.frame);
+			gr.PopClip();
 		}
 		var ty = top + photoH + px(30), lines = 0;
 		// left: numbers
@@ -2835,15 +2842,23 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(b.fans) stats.push([thousands(b.fans), "Fans on Deezer"]);
 		if(own) { stats.push([String(own.tracks.length), own.tracks.length == 1 ? "Song in your library" : "Songs in your library"]); var seen = {}; own.tracks.forEach(function(t) { seen[t.album] = true; }); stats.push([String(Object.keys(seen).length), Object.keys(seen).length == 1 ? "Album in your library" : "Albums in your library"]); }
 		var inside = function(yy, hh) { return yy + hh > y && yy < y + h; };
-		var line = function(value, font, colour, lx, ly, lw, hh, flags) { if(inside(ly, hh)) text(gr, value, font, colour, lx, ly, lw, hh, flags); };
+		var line = function(value, font, colour, lx, ly, lw, hh, flags) {
+			if(!inside(ly, hh) || lw <= 0) return;
+			var over = Math.max(0, y - ly), under = Math.min(hh, y + h - ly);
+			if(!over && under == hh) { text(gr, value, font, colour, lx, ly, lw, hh, flags); return; }
+			var tall = gr.CalcTextHeight(value, font), at = Math.round(ly + (hh - tall) / 2), from = Math.max(at, y), to = Math.min(at + tall, y + h); // half out of the pop-up: Windows cuts text off at the edges of its place
+			if(to > from) gr.GdiDrawText(value, font, colour, Math.round(lx), from, Math.round(lw), to - from, (flags || 0) | (at < y ? DT_BOTTOM : 0) | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+		};
 		var nameH = Math.round(fonts.size * 3.4);
 		line(modal.name, fonts.sing, col.text, x + pad, sy, w - 2 * pad, nameH);
 		ty += nameH + px(8); sy = ty;
 		if(side) stats.forEach(function(s) { line(s[0], fonts.title, col.text, x + pad, sy, side - px(16), Math.round(fonts.size * 2.4)); line(s[1], fonts.small, col.sub, x + pad, sy + Math.round(fonts.size * 2.4), side - px(16), px(20)); sy += Math.round(fonts.size * 2.4) + px(38); });
 		if(side && own && inside(sy, px(32))) {
 			var gw = gr.CalcTextWidth("Go to artist", fonts.chip) + px(28), go = zone("b-go", x + pad, sy, gw, px(32), box, {click: function() { var a = own; closeBio(true); openPage(a); }});
+			gr.PushClip(x, y, w, h);
 			gr.SetSmoothingMode(2); gr.DrawRoundRect(x + pad, sy, gw, px(32), px(15), px(15), 1, go ? col.text : col.sub); gr.SetSmoothingMode(0);
-			text(gr, "Go to artist", fonts.chip, col.text, x + pad, sy, gw, px(32), DT_CENTER);
+			gr.PopClip();
+			line("Go to artist", fonts.chip, col.text, x + pad + px(8), sy + px(5), gw - px(16), px(22), DT_CENTER);
 		}
 		modal.rows.forEach(function(r) {
 			var rh = r.half ? Math.round(lh * 0.5) : r.head ? Math.round(lh * 1.4) : lh;
@@ -2857,8 +2872,6 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			ty += px(48);
 		}
 		modalScroll.limit(Math.max(ty, sy + px(32)) + pos + px(24) - y - h);
-		// what was scrolled out above and below goes behind the dimmed surroundings
-		gr.FillSolidRect(x, y + h, w, window.Height - y - h, col.frame);
 		scrollbar(gr, modalScroll, box, "modalArea");
 		var s = px(34), cx = x + w - s - px(16), cy = y + px(12);
 		round(gr, cx, cy, s, s, s, zone("b-close", cx, cy, s, s, null, {tip: "Close", click: closeBio}) ? GetGrey(70) : GetGrey(30));
@@ -2886,7 +2899,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		fieldOn = field;
 		caretOn = true;
 		clearInterval(fieldTimer);
-		if(field) fieldTimer = setInterval(function() { if(!modal || !modal.form) { clearInterval(fieldTimer); fieldOn = null; return; } caretOn = !caretOn; window.Repaint(); }, 530);
+		if(field) fieldTimer = setInterval(function() { var cell = grid.cell && grid.cell.field === field && onGrid(); if(!cell && (!modal || !modal.form)) { clearInterval(fieldTimer); fieldOn = null; return; } caretOn = !caretOn; if(cell) repaint(self.page); else window.Repaint(); }, 530);
 		window.Repaint();
 	}
 	function closeForm() {
@@ -2911,7 +2924,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		words = words.slice(0, Math.max(0, room));
 		t.text = t.text.slice(0, a) + words + t.text.slice(b);
 		t.caret = t.from = a + words.length;
-		if(modal.form) modal.form.error = "";
+		if(modal && modal.form) modal.form.error = "";
 	}
 	function wordEdge(t, way) { var i = t.caret; if(way < 0) { while(i > 0 && /\s/.test(t.text[i - 1])) i--; while(i > 0 && !/\s/.test(t.text[i - 1])) i--; } else { while(i < t.text.length && !/\s/.test(t.text[i])) i++; while(i < t.text.length && /\s/.test(t.text[i])) i++; } return i; }
 	this.key = function(code) { // true = used here
@@ -2919,9 +2932,15 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(small.on && small.shape == "pod") { var did = {38: function() { podTurn(-1); }, 40: function() { podTurn(1); }, 13: podSelect, 39: podSelect, 37: podBack, 8: podBack, 32: function() { fb.PlayOrPause(); }}[code]; if(code == 27 && pod.stack.length > 1) did = podBack; if(did) { did(); return true; } }
 		if(flowKey(code)) return true;
 		var f = modal && modal.form, t = fieldOn, shift = utils.IsKeyPressed(16), ctrl = utils.IsKeyPressed(17);
+		if(!modal && !menuLevels.length && onGrid()) {
+			if(grid.cell) return gridKey(code);
+		}
 		if(!f || menuLevels.length) return false;
 		if(code == 9) { var n = f.fields.length; if(n) { var next = f.fields[(f.fields.indexOf(t) + (shift ? n - 1 : 1)) % n]; next.from = 0; next.caret = next.text.length; formFocus(next); } return true; }
-		if(!t) return code != 27;
+		return t ? fieldKey(t, code) : code != 27;
+	};
+	function fieldKey(t, code) { // moving the caret; true = used here
+		var shift = utils.IsKeyPressed(16), ctrl = utils.IsKeyPressed(17);
 		var to = code == 37 ? ctrl ? wordEdge(t, -1) : !shift && t.from != t.caret ? Math.min(t.from, t.caret) : t.caret - 1 : code == 39 ? ctrl ? wordEdge(t, 1) : !shift && t.from != t.caret ? Math.max(t.from, t.caret) : t.caret + 1 : code == 36 ? 0 : code == 35 ? t.text.length : code == 38 || code == 40 ? fieldLine(t, code - 39) : -9;
 		if(to != -9) { t.caret = Math.max(0, Math.min(t.text.length, to)); if(!shift) t.from = t.caret; }
 		else if(code == 46) { if(t.from == t.caret) t.from = Math.min(t.text.length, t.caret + 1); fieldPut(t, ""); }
@@ -2929,10 +2948,12 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		caretOn = true;
 		window.Repaint();
 		return true;
-	};
+	}
 	function formTyped(code) {
-		var t = fieldOn;
 		if(code == 13) { sendForm(); return; }
+		fieldTyped(fieldOn, code);
+	}
+	function fieldTyped(t, code) {
 		if(!t || code == 9 || code == 27) return;
 		var chosen = t.text.slice(Math.min(t.caret, t.from), Math.max(t.caret, t.from));
 		if(code == 1) { t.from = 0; t.caret = t.text.length; }
@@ -3258,9 +3279,11 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	this.width = function(windowWidth, still) { return glide("drawer", windowWidth, this.drawerWidth(windowWidth), still); };
 	this.rightWidth = function(windowWidth, still) { return glide("right", windowWidth, this.fullRight(windowWidth), still); };
+	function littleRoom(width) { return width < px(rightView ? 1120 : 900); } // the page needs it more
 	this.drawerWidth = function(windowWidth) {
+		if(!littleRoom(windowWidth)) wideAnyway = false;
 		if(drawer_state.isEqual(0) || windowWidth < px(560)) return 0;
-		if(drawer_state.isEqual(1) || windowWidth < px(rightView ? 1120 : 900)) return px(74); // the page needs the room more
+		if(drawer_state.isEqual(1) || littleRoom(windowWidth) && !wideAnyway) return px(74);
 		return Math.min(drag && drag.type == "edge" ? drag.width : px(drawer_width.value), Math.floor(windowWidth / 3));
 	};
 	this.place = function(frame, view) {
@@ -5169,7 +5192,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	/* ---------- library tools: split albums, song info, MP3 copies ---------- */
 	var tools = {tab: "fix", text: "", active: false, chip: "all", ticks: {}, given: null, picks: {}, off: {}, said: "", wrote: 0, changed: function() { tools.list = null; pageScroll.jump(0); repaint(self.page); }};
-	var FIELDS = {title: "TITLE", artist: "ARTIST", albumArtist: "ALBUM ARTIST", album: "ALBUM", date: "DATE", genre: "GENRE", disc: "DISCNUMBER", track: "TRACKNUMBER"};
+	var FIELDS = {title: "TITLE", artist: "ARTIST", albumArtist: "ALBUM ARTIST", album: "ALBUM", date: "DATE", genre: "GENRE", disc: "DISCNUMBER", track: "TRACKNUMBER", composer: "COMPOSER"};
 	var tagReaders = null, infoTimer = 0;
 	this.infoChanged = function() { // ratings and tags changed somewhere
 		if(Date.now() - tools.wrote < 120000) self.libraryChanged(); // our own changes have arrived
@@ -5179,8 +5202,18 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function toolsReset() {
 		tools.list = tools.splits = null;
 		if(tools.given) tools.given.tracks = readTracks(handles(tools.given.tracks));
+		if(grid.given) grid.given.tracks = readTracks(handles(grid.given.tracks));
+		grid.rows = null;
+		gridArrived();
 	}
-	function songKeyOf(t) { return t.handle.Path + "|" + t.handle.SubSong; }
+	function gridArrived() {
+		if(!grid.saving) return;
+		var all = 0, there = 0;
+		loadTags(getLibrary().tracks).forEach(function(t) { var f = grid.fresh[songKeyOf(t)]; if(!f) return; all++; if(Object.keys(f).every(function(k) { return t.tag[k] === f[k]; })) there++; });
+		grid.said = there >= all ? all + (all == 1 ? " song saved." : " songs saved.") : there + " of " + all + " songs saved so far.";
+		if(there >= all) grid.saving = false;
+	}
+	function songKeyOf(t) { return t.id || (t.id = t.handle.Path + "|" + t.handle.SubSong); }
 	function loadTags(tracks) { // what is really written in the files, empty when missing
 		var need = tracks.filter(function(t) { return !t.tag; });
 		if(!need.length) return tracks;
@@ -5197,61 +5230,342 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(!page || page.source.type != "tools") show({source: {key: "tools", type: "tools", name: "Library tools"}, query: "", tracks: [], artists: [], albums: [], sort: "", descending: false, picked: -1});
 		else { pageScroll.jump(0); repaintAll(); }
 	}
-	/* Writing. Everything that is overwritten is kept, so that the last five changes can be taken back. */
-	var undoFile = fb.ProfilePath + "wsh-data\\eole-tag-undo.json", undos = null;
-	function undoList() { if(!undos) { try { undos = JSON.parse(utils.ReadTextFile(undoFile)); } catch(e) {} if(!Array.isArray(undos)) undos = []; } return undos; }
+	/* Writing. The component reads every file, keeps what the fields said before in eole-tags-old.txt, and changes only them. The last five
+	   changes can be taken back: that file is set aside before the next change, and Undo writes it again exactly as it was. */
+	var DATA_DIR = fb.ProfilePath + "wsh-data\\", undoFile = DATA_DIR + "eole-tag-undo.json", undos = null;
+	function undoList() { if(!undos) { try { undos = JSON.parse(utils.ReadTextFile(undoFile)); } catch(e) {} if(!Array.isArray(undos)) undos = []; undos = undos.filter(function(u) { return u && u.count && (!u.file || utils.FileExists(DATA_DIR + u.file)); }); } return undos; }
 	function saveUndos() { try { utils.CreateFolder(fb.ProfilePath + "wsh-data"); utils.WriteTextFile(undoFile, JSON.stringify(undos), false); return true; } catch(e) { return false; } }
+	function moveFile(from, to) { if(utils.FileExists(DATA_DIR + to)) utils.RemovePath(DATA_DIR + to); return utils.RenamePath(DATA_DIR + from, DATA_DIR + to) !== false && utils.FileExists(DATA_DIR + to); }
 	function writeTags(changes) { // [{t, set: {field: value}}]
-		var list = fb.CreateHandleList(), data = [];
+		var list = [], data = [];
 		changes.forEach(function(c) {
 			var o = {};
-			for(var k in c.set) { var v = c.set[k]; o[FIELDS[k]] = /; /.test(v) && /^(artist|albumArtist|genre)$/.test(k) ? v.split(/;\s+/).filter(Boolean) : v; }
-			list.Add(c.t.handle);
+			for(var k in c.set) { var v = c.set[k]; o[FIELDS[k]] = /; /.test(v) && /^(artist|albumArtist|genre|composer)$/.test(k) ? v.split(/;\s+/).filter(Boolean) : v; }
+			list.push(c.t.handle);
 			data.push(o);
 		});
 		tools.wrote = Date.now();
-		list.UpdateFileInfoFromJSON(JSON.stringify(data));
+		return EoleTags.write(list, data, true);
 	}
 	function changeTags(changes, title) { // only what is really different
 		loadTags(changes.map(function(c) { return c.t; }));
 		changes = changes.map(function(c) { var set = {}, any = false; for(var k in c.set) if(c.set[k] !== c.t.tag[k]) { set[k] = c.set[k]; any = true; } return any ? {t: c.t, set: set} : null; }).filter(Boolean);
 		if(!changes.length) return 0;
-		undoList().push({title: title, items: changes.map(function(c) { var old = {}; for(var k in c.set) old[k] = c.t.tag[k]; return {p: c.t.handle.Path, s: c.t.handle.SubSong, set: old}; })});
-		while(undos.length > 5) undos.shift();
-		if(!saveUndos()) { undos.pop(); tell("The old values could not be saved, so nothing was changed.", "Edit info"); return 0; }
-		writeTags(changes);
+		var last = undoList()[undos.length - 1], safe = true;
+		if(last && !last.file && utils.FileExists(DATA_DIR + "eole-tags-old.txt")) try { var name = "eole-tag-undo-" + Date.now().toString(36) + ".txt"; safe = moveFile("eole-tags-old.txt", name); if(safe) last.file = name; } catch(e) { safe = false; }
+		undos.push({title: title, count: changes.length, file: ""});
+		if(!safe || !saveUndos()) { undos.pop(); tell("The old values could not be saved, so nothing was changed.", "Edit song info"); return 0; }
+		if(!writeTags(changes)) {
+			undos.pop(); saveUndos();
+			tell("Changing song info needs the foo_eole component of version 36 or newer. It comes with the update: please close foobar2000 completely and start it again.", "Edit song info");
+			return 0;
+		}
+		while(undos.length > 5) { var old = undos.shift(); try { if(old.file) utils.RemovePath(DATA_DIR + old.file); } catch(e) {} saveUndos(); }
 		changes.forEach(function(c) { c.t.tag = null; });
 		return changes.length;
 	}
 	function undoTags() {
-		var last = undoList().pop(), have = {};
+		var last = undoList()[undos.length - 1], done = false;
 		if(!last) return;
-		getLibrary().tracks.forEach(function(t) { have[songKeyOf(t)] = t; });
-		var back = last.items.map(function(i) { var t = have[i.p + "|" + i.s]; return t && {t: t, set: i.set}; }).filter(Boolean);
-		if(back.length) writeTags(back);
+		tools.wrote = Date.now();
+		try { done = moveFile(last.file || "eole-tags-old.txt", "eole-tags.txt") && fb.RunMainMenuCommand("Playback/Eole write tags"); } catch(e) { console.log("Eole undo: " + e); }
+		undos.pop();
 		saveUndos();
-		tools.said = back.length + (back.length == 1 ? " song has" : " songs have") + " the old info again" + (back.length < last.items.length ? ", " + (last.items.length - back.length) + " were not found." : ".");
+		getLibrary().tracks.forEach(function(t) { t.tag = null; });
+		tools.said = done ? last.count + (last.count == 1 ? " song gets" : " songs get") + " the old info back." : "The old values were not found any more.";
 		window.Repaint();
 	}
-	function editTags(tracks) {
+	function wrongTag(k, v) {
+		if(k == "date" && v && !/^\d{4}([-\/.]\d{1,2}([-\/.]\d{1,2})?)?$/.test(v)) return "The year should look like 2012 or 2012-05-31.";
+		return /^(track|disc)$/.test(k) && v && !/^\d+$/.test(v.split("/")[0]) ? "Track and disc have to be numbers." : "";
+	}
+	function editTags(tracks, get, put) { // get and put: of the table, which keeps the changes until they are saved
 		loadTags(tracks);
 		var one = tracks.length == 1, names = [["title", "Title"], ["artist", "Artist"], ["album", "Album"], ["albumArtist", "Album artist"], ["date", "Year"], ["genre", "Genre"], ["track", "Track number"], ["disc", "Disc number"]];
 		var fields = names.filter(function(n) { return one || n[0] != "title" && n[0] != "track"; }).map(function(n) {
-			var first = tracks[0].tag[n[0]], same = tracks.every(function(t) { return t.tag[n[0]] === first; });
+			var of = get || function(t, k) { return t.tag[k]; }, first = of(tracks[0], n[0]), same = tracks.every(function(t) { return of(t, n[0]) === first; });
 			return {id: n[0], label: n[1], text: same ? first : "", mixed: !same, hint: same ? "Empty" : "Different values", half: n[0] != "title", most: 300};
 		});
-		openForm({title: "Edit info", wide: 600, note: one ? tracks[0].title : tracks.length + " songs. Fields with different values stay as they are unless you type something.", ok: "Save", fields: fields,
+		openForm({title: "Edit info", wide: 600, note: one ? tracks[0].title : tracks.length + " songs. Fields with different values stay as they are unless you type something.", ok: put ? "Apply" : "Save", fields: fields,
 			checks: one ? [] : [{id: "number", label: "Number the songs 1 to " + tracks.length + " in this order", on: false}], done: function(v) {
-				if(v.date && !/^\d{4}([-\/.]\d{1,2}([-\/.]\d{1,2})?)?$/.test(v.date)) return "The year should look like 2012 or 2012-05-31.";
-				if(v.track && !/^\d+$/.test(v.track.split("/")[0]) || v.disc && !/^\d+$/.test(v.disc.split("/")[0])) return "Track and disc have to be numbers.";
-				var n = changeTags(tracks.map(function(t, i) {
+				var wrong = ["date", "track", "disc"].map(function(k) { return wrongTag(k, v[k] || ""); }).filter(Boolean)[0];
+				if(wrong) return wrong;
+				var n = (put || changeTags)(tracks.map(function(t, i) {
 					var set = {};
 					fields.forEach(function(f) { if(f.mixed ? v[f.id] : v[f.id] !== f.was.trim()) set[f.id] = v[f.id]; });
 					if(v.number) set.track = String(i + 1);
 					return {t: t, set: set};
 				}), "Edit info");
-				tools.said = n ? n + (n == 1 ? " song" : " songs") + " changed." : "Nothing was different.";
+				if(!put) tools.said = n ? n + (n == 1 ? " song" : " songs") + " changed." : "Nothing was different.";
 			}});
+	}
+	/* ---------- song info in a table ----------
+	   One row for every song, one column for every field. What is typed waits in "pending" until Save; then only the changed fields are
+	   written, by foobar2000 itself, so everything else in the files, the play counts and the ratings stay as they are. */
+	var COLUMNS = {title: ["Title", 24], artist: ["Artist", 18], albumArtist: ["Album artist", 16], album: ["Album", 20], date: ["Year", 7], genre: ["Genre", 12], track: ["Track", 6], disc: ["Disc", 5], composer: ["Composer", 14],
+		plays: ["Plays", 6, "[%play_count%]"], kind: ["Type", 8, "[%codec%]"], file: ["File", 24, "%path%"]}; // the last three are only shown
+	var grid = {text: "", active: false, sort: "artist", down: false, show: "all", rows: null, given: null, ticks: {}, pending: {}, fresh: {}, freshAt: 0, cell: null, said: "", changed: function() { grid.rows = null; pageScroll.jump(0); repaint(self.page); }};
+	(function() { var v = {}; try { v = JSON.parse(window.GetProperty("TABLE columns", "{}")); } catch(e) {} grid.cols = (Array.isArray(v.cols) ? v.cols : ["title", "artist", "albumArtist", "album", "date", "genre", "track", "disc"]).filter(function(c) { return COLUMNS[c]; }); grid.wide = v.wide || {}; })();
+	function keepColumns() { window.SetProperty("TABLE columns", JSON.stringify({cols: grid.cols, wide: grid.wide})); }
+	function onGrid() { return !!page && page.source.type == "grid"; }
+	function openGrid(tracks, name) {
+		smallTip(null);
+		grid.given = tracks ? {tracks: tracks.slice(), name: name || ""} : null;
+		grid.text = ""; grid.show = "all"; grid.rows = null; grid.cell = null; grid.said = ""; grid.last = undefined;
+		if(tracks) grid.ticks = {};
+		if(!onGrid()) show({source: {key: "grid", type: "grid", name: "Edit song info"}, query: "", tracks: [], artists: [], albums: [], sort: "", descending: false, picked: -1});
+		else { pageScroll.jump(0); repaintAll(); }
+	}
+	function gridSaved(t, f) { // what the file says; for a moment after saving what was just written
+		if(COLUMNS[f][2]) { if(!t.more) t.more = {}; return t.more[f] || ""; }
+		var k = songKeyOf(t), new1 = grid.fresh[k];
+		return new1 && f in new1 && Date.now() - grid.freshAt < 60000 ? new1[f] : t.tag[f];
+	}
+	function gridValue(t, f) { var p = grid.pending[songKeyOf(t)]; return p && f in p ? p[f] : gridSaved(t, f); }
+	function gridPut(changes) { // [{t, set}], the same as changeTags takes; returns how many songs are different now
+		var n = 0;
+		changes.forEach(function(c) {
+			var k = songKeyOf(c.t), p = grid.pending[k] || {}, any = false;
+			for(var f in c.set) { if(gridValue(c.t, f) !== c.set[f]) any = true; if(c.set[f] === gridSaved(c.t, f)) delete p[f]; else p[f] = c.set[f]; }
+			if(Object.keys(p).length) grid.pending[k] = p; else delete grid.pending[k];
+			if(any) n++;
+		});
+		grid.said = "";
+		repaint(self.page);
+		return n;
+	}
+	function gridSongs() { return loadTags(grid.given ? grid.given.tracks : getLibrary().tracks); }
+	function gridTicked() { for(var any in grid.ticks) return gridSongs().filter(function(t) { return grid.ticks[songKeyOf(t)]; }); return []; }
+	function gridRows() {
+		if(grid.rows) return grid.rows;
+		var all = gridSongs(), words = plain(grid.text).split(/\s+/).filter(Boolean), list = handles(all), odd = null, f = grid.sort, keys = new Map();
+		["plays", "kind", "file"].forEach(function(c) { if(grid.cols.indexOf(c) < 0 && f != c) return; var v = fb.TitleFormat(COLUMNS[c][2]).EvalWithMetadbs(list); all.forEach(function(t, i) { (t.more = t.more || {})[c] = v[i]; }); });
+		if(grid.show == "odd") { // the same name written in more than one way
+			odd = {};
+			["artist", "albumArtist", "album", "genre"].forEach(function(c) {
+				var seen = {};
+				all.forEach(function(t) { var v = gridSaved(t, c), b = bareName(v); if(b) (seen[b] = seen[b] || {})[v] = true; });
+				all.forEach(function(t) { var b = bareName(gridSaved(t, c)); if(b && Object.keys(seen[b]).length > 1) odd[songKeyOf(t)] = true; });
+			});
+		}
+		var rows = all.filter(function(t) {
+			var k = songKeyOf(t);
+			if(grid.show == "odd" ? !odd[k] : grid.show == "ticked" ? !grid.ticks[k] : grid.show == "changed" ? !grid.pending[k] : grid.show != "all" && gridSaved(t, grid.show)) return false;
+			if(!words.length) return true;
+			var text1 = plain(["title", "artist", "albumArtist", "album", "date", "genre", "composer"].map(function(c) { return gridSaved(t, c); }).join("\n") + "\n" + t.handle.Path);
+			return words.every(function(w) { return text1.indexOf(w) >= 0; });
+		});
+		var number = function(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }, up = function(a, b) { return a < b ? -1 : a > b ? 1 : 0; }, numeric = /^(date|track|disc|plays)$/.test(f);
+		rows.forEach(function(t) {
+			var v = gridSaved(t, f);
+			keys.set(t, [v === "", numeric ? number(String(v).replace(/^(\d{4})-(\d\d).*/, "$1.$2")) : plain(v), plain(gridSaved(t, "albumArtist") || gridSaved(t, "artist")), plain(gridSaved(t, "album")), number(gridSaved(t, "disc")), number(gridSaved(t, "track")), plain(gridSaved(t, "title"))]);
+		});
+		rows.sort(function(a, b) {
+			var x = keys.get(a), y = keys.get(b), d = x[0] - y[0] || (grid.down ? -1 : 1) * up(x[1], y[1]); // empty ones are always last
+			for(var i = 2; !d && i < 7; i++) d = up(x[i], y[i]);
+			return d;
+		});
+		return grid.rows = rows;
+	}
+	function gridSave() {
+		if(grid.cell && !gridCommit()) return;
+		var changes = [], have = {};
+		getLibrary().tracks.concat(grid.given ? grid.given.tracks : []).forEach(function(t) { var k = songKeyOf(t); if(grid.pending[k] && !have[k]) { have[k] = true; changes.push({t: t, set: grid.pending[k]}); } });
+		var n = changeTags(changes, "Edit song info");
+		if(!n) return;
+		grid.fresh = grid.pending; grid.freshAt = Date.now(); grid.pending = {};
+		if(grid.show == "changed") grid.show = "all";
+		grid.rows = null;
+		grid.said = "Saving " + n + (n == 1 ? " song" : " songs") + "\u2026";
+		grid.saving = true;
+		window.Repaint();
+	}
+	function gridUndo() { grid.fresh = {}; grid.saving = false; undoTags(); grid.rows = null; grid.said = tools.said; tools.said = ""; window.Repaint(); }
+	/* Typing in a cell. In a ticked song it goes into all ticked ones, except for titles and track numbers. */
+	function gridTargets(t, f) { if(!grid.ticks[songKeyOf(t)] || f == "title" || f == "track") return [t]; var all = gridTicked(); return all.length ? all : [t]; }
+	function gridEdit(i, f) {
+		var t = gridRows()[i], v = t && gridValue(t, f);
+		if(!t || COLUMNS[f][2]) return;
+		grid.cell = {t: t, f: f, i: i, field: {id: f, text: v, was: v, caret: v.length, from: 0, hint: "Empty", most: 300}};
+		grid.wrong = ""; grid.said = "";
+		focusOn(null);
+		formFocus(grid.cell.field);
+		var rowH = gridRowH(), top = i * rowH; // into view
+		if(grid.body) { if(top < pageScroll.target) pageScroll.to(top, "page"); else if(top + rowH > pageScroll.target + grid.body.h) pageScroll.to(top + rowH - grid.body.h, "page"); }
+	}
+	function gridCommit(leave) { // true when the cell is closed; leave: also with a wrong value, which is then forgotten
+		var c = grid.cell;
+		if(!c) return true;
+		var v = c.field.text.trim(), wrong = v === c.field.was ? "" : wrongTag(c.f, v);
+		if(wrong) { grid.wrong = wrong; repaint(self.page); if(!leave) return false; }
+		gridCancel();
+		if(!wrong && v !== c.field.was) { var set = {}, n; set[c.f] = v; n = gridPut(gridTargets(c.t, c.f).map(function(t) { return {t: t, set: set}; })); if(n > 1) grid.said = "Changed in " + n + " songs."; }
+		return true;
+	}
+	function gridCancel() { grid.cell = null; clearInterval(fieldTimer); fieldOn = null; repaint(self.page); }
+	function gridKey(code) { // while a cell is open
+		var c = grid.cell, shift = utils.IsKeyPressed(16), edits = grid.cols.filter(function(f) { return !COLUMNS[f][2]; }), rows = gridRows();
+		if(code == 27) return false;
+		if(code == 9) {
+			if(!gridCommit()) return true;
+			var n = edits.indexOf(c.f) + (shift ? -1 : 1), i = c.i + (n < 0 ? -1 : n >= edits.length ? 1 : 0);
+			if(i >= 0 && i < rows.length) gridEdit(i, edits[(n + edits.length) % edits.length]);
+			return true;
+		}
+		if(code == 38 || code == 40) { if(gridCommit() && c.i + code - 39 >= 0 && c.i + code - 39 < rows.length) gridEdit(c.i + code - 39, c.f); return true; }
+		return fieldKey(c.field, code);
+	}
+	function gridTyped(code) {
+		var c = grid.cell;
+		if(code != 13) { grid.wrong = ""; fieldTyped(c.field, code); return; }
+		var many = gridTargets(c.t, c.f).length > 1;
+		if(gridCommit() && !many && c.i + 1 < gridRows().length) gridEdit(c.i + 1, c.f);
+	}
+	function gridTick(i) {
+		var rows = gridRows(), k = songKeyOf(rows[i]);
+		if(utils.IsKeyPressed(16) && grid.last !== undefined && rows[grid.last]) rows.slice(Math.min(i, grid.last), Math.max(i, grid.last) + 1).forEach(function(t) { grid.ticks[songKeyOf(t)] = true; });
+		else if(grid.ticks[k]) delete grid.ticks[k]; else grid.ticks[k] = true;
+		grid.last = i;
+		repaint(self.page);
+	}
+	function gridShort(v) { return v ? "\u201C" + (v.length > 34 ? v.slice(0, 32) + "\u2026" : v) + "\u201D" : "nothing"; }
+	function gridAll(f, v, tracks) { var set = {}; set[f] = v; var n = gridPut(tracks.map(function(t) { return {t: t, set: set}; })); grid.said = COLUMNS[f][0] + " is " + gridShort(v) + " in " + tracks.length + (tracks.length == 1 ? " song" : " songs") + " now" + (n ? "." : " already."); repaint(self.page); }
+	function sameMenu(x, y) { // every spelling that occurs, the most common first
+		var tracks = gridTicked();
+		openMenu(["artist", "albumArtist", "album", "date", "genre", "disc", "composer"].map(function(f) {
+			var seen = tally(tracks.map(function(t) { return gridValue(t, f); }));
+			return {label: COLUMNS[f][0], off: seen.length < 2, sub: seen.length < 2 ? null : [{head: true, label: "Use in all " + tracks.length + " songs"}].concat(seen.slice(0, 14).map(function(s) { return {label: (s.value || "(empty)") + "  \u2022  " + s.count, run: function() { gridAll(f, s.value, tracks); }}; }))};
+		}), x, y);
+	}
+	function moreMenu(x, y) {
+		var tracks = gridTicked(), shown = gridRows().filter(function(t) { return grid.ticks[songKeyOf(t)]; });
+		openMenu([
+			{label: "Number them 1 to " + shown.length + " as shown", run: function() { gridPut(shown.map(function(t, i) { return {t: t, set: {track: String(i + 1)}}; })); }},
+			{label: "Album artist = artist", run: function() { gridPut(tracks.map(function(t) { return {t: t, set: {albumArtist: gridValue(t, "artist")}}; })); }},
+			{line: true},
+			{label: "Play", icon: "play", run: function() { playRows(shown.length ? shown : tracks, 0, "Edit song info"); }},
+			{label: "Add to playlist", icon: "plus", sub: addItems(function() { return handles(shown); })},
+			convertItem(function() { return tracks; }, tracks.length + " songs")
+		], x, y);
+	}
+	function cellMenu(t, i, f, x, y) {
+		var ticked = gridTicked(), v = gridValue(t, f), inside = grid.ticks[songKeyOf(t)], fill = ticked.length > (inside ? 1 : 0) && !COLUMNS[f][2] && f != "title" && f != "track", name = COLUMNS[f][0].toLowerCase(), waiting = grid.pending[songKeyOf(t)];
+		openMenu([
+			{label: "Tick all with the same " + name, icon: "tick", run: function() { var n = 0; gridRows().forEach(function(o) { if(gridValue(o, f) === v) { grid.ticks[songKeyOf(o)] = true; n++; } }); grid.said = n + (n == 1 ? " song has" : " songs have") + " the " + name + " " + gridShort(v) + "."; repaint(self.page); }},
+			fill && {label: "Use this " + name + " for the " + ticked.length + " ticked", icon: "pencil", run: function() { gridAll(f, v, ticked); }},
+			{label: inside && ticked.length > 1 ? "Edit " + ticked.length + " songs" : "Edit this song", icon: "pencil", run: function() { gridForm(inside && ticked.length > 1 ? ticked : [t]); }},
+			waiting && {label: "Take back the changes here", run: function() { delete grid.pending[songKeyOf(t)]; repaint(self.page); }},
+			{line: true},
+			{label: "Play", icon: "play", run: function() { playRows(gridRows(), i, "Edit song info"); }},
+			{label: "Copy", run: function() { utils.SetClipboardText(v); }},
+			{label: "Show file in folder", run: function() { fb.RunContextCommandWithMetadb("Open containing folder", t.handle); }},
+			{label: "Properties", run: function() { fb.RunContextCommandWithMetadb("Properties", t.handle); }}
+		], x, y);
+	}
+	function gridForm(tracks) { // in the order they are shown, for the numbers
+		var place = new Map();
+		gridRows().forEach(function(t, i) { place.set(songKeyOf(t), i); });
+		tracks = tracks.slice().sort(function(a, b) { var x = place.get(songKeyOf(a)), y = place.get(songKeyOf(b)); return (x === undefined ? 1e9 : x) - (y === undefined ? 1e9 : y); });
+		editTags(tracks, gridValue, gridPut);
+	}
+	function gridRowH() { return Math.max(px(34), Math.round(fonts.size * 2.4)); }
+	function closeGrid() {
+		var n = Object.keys(grid.pending).length;
+		if(grid.cell) gridCommit(true);
+		if(!n) { self.closePage(); return; }
+		openForm({title: "Save your changes?", note: n + (n == 1 ? " song has" : " songs have") + " changes that are not in the files yet.", ok: "Save", done: function() { gridSave(); setTimeout(function() { self.closePage(); }, 0); }});
+	}
+	function drawGrid(gr, p) {
+		var pad = px(p.w < px(560) ? 14 : 24), x = p.x + pad, w = p.w - 2 * pad, low = p.h < px(330), y = p.y + px(low ? 8 : 14), rows = gridRows(), rowH = gridRowH(), btnH = px(34), gap = px(8), headH = px(34);
+		var y1 = y + (low ? 0 : px(46)), y2 = y1 + btnH + px(10), hy = y2 + btnH + px(8), body = {x: p.x, y: hy + headH, w: p.w, h: p.y + p.h - hy - headH}, tickW = px(34);
+		grid.body = body;
+		// the columns share the width
+		var cols = grid.cols.slice(), least = px(92);
+		while(cols.length > 1 && cols.length * least > w - tickW) cols.pop(); // a narrow window: the last ones wait
+		var weight = function(f) { return grid.wide[f] || COLUMNS[f][1]; }, sum = cols.reduce(function(a, f) { return a + weight(f); }, 0), cx = x + tickW, places = cols.map(function(f, i) { var cw = Math.round((w - tickW) * weight(f) / sum), at = {f: f, x: cx, w: cw}; cx += cw; return at; });
+		grid.places = places; grid.sum = sum; grid.room = w - tickW;
+		pageScroll.limit(rows.length * rowH + px(12) - body.h);
+		var pos = Math.round(pageScroll.pos), playing = fb.IsPlaying ? fb.GetNowPlaying() : null, now = Date.now();
+		for(var i = Math.floor(pos / rowH); i < rows.length && i * rowH - pos < body.h; i++) (function(t, i) {
+			var ry = body.y + i * rowH - pos, k = songKeyOf(t), ticked = !!grid.ticks[k], p1 = grid.pending[k];
+			var box = zone("g-t" + i, x - px(6), ry, tickW + px(4), rowH, body, {cursor: IDC_HAND, click: function() { gridTick(i); }, menu: function(mx, my) { cellMenu(t, i, "artist", mx, my); }}), over = box;
+			places.forEach(function(c) {
+				if(zone("g-" + c.f + i, c.x, ry, c.w, rowH, body, {cursor: COLUMNS[c.f][2] ? IDC_ARROW : IDC_IBEAM, click: function() { if(COLUMNS[c.f][2] || utils.IsKeyPressed(17) || utils.IsKeyPressed(16)) gridTick(i); else gridEdit(i, c.f); }, menu: function(mx, my) { cellMenu(t, i, c.f, mx, my); }})) over = true;
+			});
+			if(ticked) gr.FillSolidRect(x - px(6), ry, w + px(12), rowH, alpha(GREEN, dark ? 0.16 : 0.13)); else if(over) gr.FillSolidRect(x - px(6), ry, w + px(12), rowH, col.hover);
+			gr.FillSolidRect(x - px(6), ry + rowH - 1, w + px(12), 1, col.line);
+			tickBox(gr, x, ry + Math.round((rowH - px(20)) / 2), ticked, box);
+			var live = playing && playing.Compare(t.handle);
+			places.forEach(function(c) {
+				if(grid.cell && grid.cell.t === t && grid.cell.f == c.f) return;
+				var v = gridValue(t, c.f), changed = p1 && c.f in p1;
+				if(changed) { gr.FillSolidRect(c.x, ry + px(3), c.w - px(4), rowH - px(6) - 1, alpha(GREEN, 0.22)); gr.FillSolidRect(c.x, ry + px(3), px(3), rowH - px(6) - 1, GREEN); }
+				text(gr, v || (changed ? "(empty)" : "\u2013"), c.f == "title" ? fonts.semi : fonts.normal, live && c.f == "title" ? GREEN : v && (c.f == "title" || changed) ? col.text : col.sub, c.x + px(8), ry, c.w - px(16), rowH);
+			});
+			if(grid.cell && grid.cell.t === t && ry > body.y - rowH && ry + rowH < body.y + body.h + rowH) { var at = places.filter(function(c) { return c.f == grid.cell.f; })[0]; if(at) drawInput(gr, grid.cell.field, "g-cell", at.x - px(4), ry, Math.max(at.w, px(150)), rowH, body); }
+		})(rows[i], i);
+		if(!rows.length) text(gr, grid.show == "odd" ? "No names are written in two ways. Nothing to tidy up here." : "No songs here", fonts.normal, col.sub, x, body.y + px(12), w, px(30));
+		// what scrolls up goes under the head
+		surf(gr, "page", p.x, p.y, p.w, body.y - p.y);
+		if(!low) {
+			text(gr, "Edit song info", fonts.title, col.text, x, y, w - px(50), px(40));
+			var tw = gr.CalcTextWidth("Edit song info", fonts.title) + px(16);
+			text(gr, rows.length + (rows.length == 1 ? " song" : " songs") + (grid.given && grid.given.name ? " \u2022 " + grid.given.name : ""), fonts.normal, col.sub, x + tw, y + px(4), w - tw - px(50), px(36));
+		}
+		var btn = function(key, label, bx, by, strong, run, drop) {
+			var bw = gr.CalcTextWidth(label, fonts.chip) + px(drop ? 44 : 30), on = zone(key, bx, by, bw, btnH, null, {click: function() { if(!drop) run(); else if(Date.now() - menuGone > 350) run(bx, by + btnH + px(4)); }}), ink = strong ? GetGrey(0) : col.text;
+			round(gr, bx, by, bw, btnH, btnH, strong ? on ? mixWhite(GREEN, 0.15) : GREEN : on ? col.line : col.chip);
+			text(gr, label, fonts.chip, ink, bx + px(drop ? 15 : 0), by, bw - px(drop ? 30 : 0), btnH, drop ? DT_LEFT : DT_CENTER);
+			if(drop) { gr.SetSmoothingMode(2); var ax = bx + bw - px(22), ay = by + btnH / 2 - px(2); gr.DrawLine(ax, ay, ax + px(4), ay + px(4), 1.5 * px(1), ink); gr.DrawLine(ax + px(4), ay + px(4), ax + px(8), ay, 1.5 * px(1), ink); gr.SetSmoothingMode(0); }
+			return bw + gap;
+		};
+		// first row: what is shown
+		var SHOW = [["all", grid.given ? "All of these" : "All songs"], ["odd", "Names written differently"], ["date", "No year"], ["genre", "No genre"], ["albumArtist", "No album artist"], ["track", "No track number"], ["ticked", "Ticked songs"], ["changed", "Not saved yet"]];
+		var fw = Math.min(px(260), Math.round(w * 0.36)), bx = x + fw + gap;
+		drawField(gr, "g-find", x, y1, fw, btnH, grid, "Search", null, function() { if(gridCommit(true)) focusOn(grid); });
+		bx += btn("g-show", SHOW.filter(function(s) { return s[0] == grid.show; })[0][1], bx, y1, false, function(mx, my) { openMenu(SHOW.map(function(s) { return {label: s[1], pick: grid.show == s[0], run: function() { grid.show = s[0]; grid.changed(); }}; }), mx, my); }, true);
+		if(bx + px(110) < x + w - px(low ? 40 : 0)) bx += btn("g-cols", "Columns", bx, y1, false, function(mx, my) { openMenu(Object.keys(COLUMNS).map(function(f) { return {label: COLUMNS[f][0], pick: grid.cols.indexOf(f) >= 0, run: function() {
+			var on = grid.cols.indexOf(f) >= 0;
+			if(on && grid.cols.length < 2) return;
+			grid.cols = Object.keys(COLUMNS).filter(function(c) { return c == f ? !on : grid.cols.indexOf(c) >= 0; });
+			keepColumns(); grid.rows = null; repaint(self.page);
+		}}; }), mx, my); }, true);
+		if(grid.given && bx + px(130) < x + w - px(low ? 40 : 0)) btn("g-lib", "Whole library", bx, y1, false, function() { openGrid(); });
+		// second row: what can be done
+		var ticked = gridTicked(), n = ticked.length, waits = Object.keys(grid.pending).length, right = x + w, lx = x;
+		if(waits) {
+			var label = "Save " + waits + (waits == 1 ? " song" : " songs"), sw = gr.CalcTextWidth(label, fonts.chip) + px(30), dw = gr.CalcTextWidth("Discard", fonts.chip) + px(30);
+			btn("g-save", label, right - sw, y2, true, gridSave);
+			btn("g-drop", "Discard", right - sw - gap - dw, y2, false, function() { grid.pending = {}; grid.said = "Nothing was changed."; repaint(self.page); });
+			right -= sw + dw + 2 * gap;
+		} else if(undoList().length && !n) { var uw = gr.CalcTextWidth("Undo last save", fonts.chip) + px(30); btn("g-undo", "Undo last save", right - uw, y2, false, gridUndo); right -= uw + gap; }
+		if(n) {
+			[["g-form", "Edit " + n + (n == 1 ? " song" : " songs"), !waits, function() { gridForm(gridTicked()); }], ["g-same", "Make the same", false, sameMenu, true], ["g-more", "More", false, moreMenu, true], ["g-none", "Untick", false, function() { grid.ticks = {}; if(grid.show == "ticked") { grid.show = "all"; grid.rows = null; } repaint(self.page); }]].forEach(function(b) {
+				if(b[0] == "g-same" && n < 2 || lx + gr.CalcTextWidth(b[1], fonts.chip) + px(44) > right) return;
+				lx += btn(b[0], b[1], lx, y2, b[2], b[3], b[4]);
+			});
+			lx += px(6);
+		}
+		var many = grid.cell ? gridTargets(grid.cell.t, grid.cell.f).length : 0;
+		var said = grid.wrong && grid.cell ? grid.wrong : many > 1 ? "What you type goes into all " + many + " ticked songs. Esc cancels." : grid.wrong || grid.said || (n || waits ? "" : "Click a column name to sort, a cell to type, or tick songs to change them together.");
+		if(right - lx > px(60)) text(gr, said, fonts.normal, grid.wrong ? dark ? RGB(255, 130, 130) : RGB(190, 30, 40) : many > 1 ? col.text : col.sub, lx, y2, right - lx, btnH);
+		// the names of the columns
+		var allOn = rows.length > 0 && rows.every(function(t) { return grid.ticks[songKeyOf(t)]; }), hall = zone("g-all", x - px(6), hy, tickW + px(4), headH, null, {tip: allOn ? "Untick all" : "Tick all " + rows.length, click: function() { rows.forEach(function(t) { if(allOn) delete grid.ticks[songKeyOf(t)]; else grid.ticks[songKeyOf(t)] = true; }); repaint(self.page); }});
+		tickBox(gr, x, hy + Math.round((headH - px(20)) / 2), allOn, hall);
+		places.forEach(function(c, i) {
+			var on = zone("g-h" + c.f, c.x, hy, c.w - px(6), headH, null, {click: function() { gridCommit(true); if(grid.sort == c.f) grid.down = !grid.down; else { grid.sort = c.f; grid.down = false; } grid.changed(); }}), active = grid.sort == c.f, name = COLUMNS[c.f][0];
+			text(gr, name, fonts.semi, on || active ? col.text : col.sub, c.x + px(8), hy, c.w - px(24), headH);
+			if(active) EoleSortArrow(gr, c.x + px(8) + Math.min(c.w - px(26), gr.CalcTextWidth(name, fonts.semi) + px(8)), hy + Math.round(headH / 2), grid.down, GREEN);
+			if(i < places.length - 1) { var hot1 = zone("g-w" + i, c.x + c.w - px(5), hy, px(9), headH, null, {cursor: IDC_SIZEWE, down: function() { gridCommit(true); drag = {type: "column", x: mouse.x, a: c.f, b: places[i + 1].f, wa: weight(c.f), wb: weight(places[i + 1].f)}; }}); gr.FillSolidRect(c.x + c.w - 1, hy + px(9), 1, headH - px(18), hot1 ? col.text : col.line); }
+		});
+		gr.FillSolidRect(x - px(6), hy + headH - 1, w + px(12), 1, col.line);
+		roundClose(gr, "p-close", {x: p.x, y: p.y, w: p.w, h: p.h}, closeGrid);
+		scrollbar(gr, pageScroll, body, "page");
+	}
+	function dragColumn() {
+		var both = drag.wa + drag.wb, least = grid.sum * px(60) / grid.room, a = Math.max(least, Math.min(both - least, drag.wa + (mouse.x - drag.x) * grid.sum / grid.room));
+		grid.wide[drag.a] = Math.round(a * 100) / 100; grid.wide[drag.b] = Math.round((both - a) * 100) / 100;
+		repaint(self.page);
 	}
 	/* Albums in pieces. Songs belong together when the album has the same name and they share the folder or the album artist. */
 	function bareName(v) { return plain(v).replace(/[^a-z0-9\u0080-\uffff]+/g, ""); }
@@ -5320,10 +5634,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(tools.given) return tools.list = tools.given.tracks.filter(function(t) { t.search = t.search || plain(t.title + " " + t.artist + " " + t.album); return fits(t); }).map(function(t) { return {key: songKeyOf(t), song: t, tracks: [t]}; });
 		var loose = lib.tracks.filter(function(t) { return !t.album || t.album == "?"; }), albums = lib.albums.map(function(a) { return {key: a.key, name: a.name, sub: a.sub, search: a.search, tracks: a.tracks, nameKey: a.nameKey}; });
 		if(loose.length) albums.push({key: "a:none", name: "Songs without an album", sub: "", search: "songs without an album", tracks: loose, nameKey: "\uffff"});
-		if(tools.chip != "all") {
-			loadTags(lib.tracks);
-			albums = albums.filter(function(a) { return a.tracks.some(function(t) { return tools.chip == "lossless" ? /\.(flac|wav|aiff?|ape|wv|tta|dsf|dff|alac)$/i.test(t.handle.Path) : !t.tag[tools.chip]; }); });
-		}
+		if(tools.chip != "all") albums = albums.filter(function(a) { return a.tracks.some(function(t) { return /\.(flac|wav|aiff?|ape|wv|tta|dsf|dff|alac)$/i.test(t.handle.Path); }); });
 		return tools.list = albums.filter(fits).sort(function(a, b) { return a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0; });
 	}
 	function chosenTracks() {
@@ -5458,7 +5769,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var chips = function(key, list, now, run) { var cx = x; list.forEach(function(c) { var cw = gr.CalcTextWidth(c[1], fonts.chip) + px(26); if(cx + cw > x + w && cx > x) { cx = x; y += px(38); } var on = zone(key + c[0], cx, y, cw, px(32), box, {click: function() { run(c[0]); }}), me = now == c[0]; round(gr, cx, y, cw, px(32), px(32), me ? col.chipOn : on ? col.line : col.chip); text(gr, c[1], fonts.chip, me ? col.chipOnText : col.text, cx, y, cw, px(32), DT_CENTER); cx += cw + px(8); }); y += px(32); };
 		var button = function(key, label, bx, by, strong, run) { var bw = gr.CalcTextWidth(label, fonts.chip) + px(34), on = zone(key, bx, by, bw, px(36), box, {click: run || undefined}), ink = strong ? run ? GetGrey(0) : col.sub : col.text; round(gr, bx, by, bw, px(36), px(36), strong && run ? on ? mixWhite(GREEN, 0.15) : GREEN : on && run ? col.line : col.chip); text(gr, label, fonts.chip, ink, bx, by, bw, px(36), DT_CENTER); return bw; };
 		var words = function(v) { wrapLines(gr, v, fonts.normal, w).forEach(function(l) { text(gr, l.trim(), fonts.normal, col.sub, x, y, w + px(4), px(21)); y += px(21); }); };
-		chips("o-tab", [["fix", "Fix split albums"], ["edit", "Edit info"], ["convert", "Convert to MP3 or ALAC"]], tools.tab, function(t) { tools.tab = t; tools.list = null; tools.said = ""; tools.chip = "all"; pageScroll.jump(0); window.Repaint(); });
+		chips("o-tab", [["fix", "Fix split albums"], ["edit", "Edit info"], ["convert", "Convert to MP3 or ALAC"]], tools.tab, function(t) { if(t == "edit") { openGrid(); return; } tools.tab = t; tools.list = null; tools.said = ""; tools.chip = "all"; pageScroll.jump(0); window.Repaint(); });
 		y += px(18);
 		if(tools.tab == "fix") y = drawSplits(gr, x, y, w, box, button, words, seenY);
 		else y = drawPicker(gr, x, y, w, box, button, words, seenY, chips);
@@ -5511,11 +5822,11 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		return y;
 	}
 	function drawPicker(gr, x, y0, w, box, button, words, seenY, chips0) {
-		var y = y0, making = tools.tab == "convert", list = pickList(), chosen = chosenTracks(), n = chosen.length, songs = n + (n == 1 ? " song" : " songs");
+		var y = y0, list = pickList(), chosen = chosenTracks(), n = chosen.length, songs = n + (n == 1 ? " song" : " songs");
 		var say = function(v, tone) { wrapLines(gr, v, fonts.normal, w).forEach(function(l) { text(gr, l.trim(), fonts.normal, tone || col.sub, x, y, w + px(4), px(21)); y += px(21); }); };
 		var row = function(label, note, draw) { text(gr, label, fonts.semi, col.text, x, y, w * 0.5, px(20)); text(gr, note, fonts.small, col.sub, x, y + px(19), w * 0.52, px(20)); draw(y); y += px(50); };
 		var pills = function(key, yy, options, now, run) { var cx = x + w; options.slice().reverse().forEach(function(o) { var cw = gr.CalcTextWidth(o[1], fonts.chip) + px(24); cx -= cw; var on = zone(key + o[0], cx, yy + px(3), cw, px(32), box, {click: function() { run(o[0]); }}), me = String(now) == String(o[0]); round(gr, cx, yy + px(3), cw, px(32), px(32), me ? col.chipOn : on ? col.line : col.chip); text(gr, o[1], fonts.chip, me ? col.chipOnText : col.text, cx, yy + px(3), cw, px(32), DT_CENTER); cx -= px(6); }); };
-		if(making) {
+		{
 			var alac = conv.format == "alac";
 			say("Makes copies with the album art inside. Your own files are not touched. " + (alac ? "ALAC is lossless and plays on iPhone, iPod and Mac. MP3 and AAC files are only copied, as ALAC cannot make them better." : "MP3 and AAC files are copied without losing quality."));
 			y += px(12);
@@ -5543,18 +5854,17 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 				if(job.over) job.bad.slice(0, 5).forEach(function(b, i) { text(gr, b.name + ": " + b.why, fonts.small, col.sub, x + px(16), y + px(62) + i * px(20), w - px(32), px(20)); });
 				y += jh + px(16);
 			}
-		} else { say("Tick albums and change artist, album, year or genre of all their songs at once. In a playlist you can also choose songs with Ctrl or Shift and right-click them."); y += px(12); }
+		}
 		var bx = x, busy = conv.job && !conv.job.over;
-		bx += button("o-go", (making ? "Convert " : "Edit ") + songs, bx, y, true, n && !(making && busy) ? making ? startJob : function() { editTags(chosen); } : null) + px(8);
+		bx += button("o-go", "Convert " + songs, bx, y, true, n && !busy ? startJob : null) + px(8);
 		var allOn = list.length && list.every(function(e) { return tools.ticks[e.key]; });
 		if(list.length) bx += button("o-every", allOn ? "Untick all" : "Tick all", bx, y, false, function() { list.forEach(function(e) { if(allOn) delete tools.ticks[e.key]; else tools.ticks[e.key] = true; }); window.Repaint(); }) + px(8);
 		if(tools.given) bx += button("o-lib", "Whole library", bx, y, false, function() { tools.given = null; tools.ticks = {}; tools.list = null; window.Repaint(); }) + px(8);
-		if(!making) saidLine(gr, bx, y, x + w, button);
 		y += px(50);
 		if(tools.given) { if(tools.given.name) { text(gr, tools.given.name, fonts.head, col.text, x, y, w, px(28)); y += px(36); } }
 		else {
 			var cx = x;
-			[["all", "All albums"]].concat(making ? [["lossless", "FLAC and lossless"]] : [["date", "No year"], ["genre", "No genre"], ["albumArtist", "No album artist"], ["track", "No track number"]]).forEach(function(c) {
+			[["all", "All albums"], ["lossless", "FLAC and lossless"]].forEach(function(c) {
 				var cw = gr.CalcTextWidth(c[1], fonts.chip) + px(24), me = tools.chip == c[0];
 				if(cx + cw > x + w) { cx = x; y += px(38); }
 				var on = zone("o-c" + c[0], cx, y, cw, px(32), box, {click: function() { tools.chip = c[0]; tools.list = null; window.Repaint(); }});
@@ -5948,9 +6258,11 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			repaint(self.flowBox);
 		}, 15);
 	}
+	var FLOW_HEAD = 60;
+	function flowCard() { var b = self.flowBox, h = Math.round(flow.size || px(300)); return {w: Math.round(Math.min(b.w - px(24), Math.max(h, px(320)))), h: h}; }
 	function flowBack(o) { flowSheet(o); o.back = ownPainter().keepTurned("back", flow.sheet.GetPixelData("bgra32"), o.w, o.h, 0); }
 	function flowSheet(o, gr, x, y) { // the list: on the screen with its clickable places, or without gr as a picture for the turning
-		var b = self.flowBox, w = o.w = Math.round(Math.min(b.w - px(24), px(600))), h = o.h = Math.round(b.h - px(4)), live = !!gr, e = o.e, head = px(72), rowH = px(38), tone = shade(cardColour(e.key, 240), 0.95), paper = dark ? RGB(24, 24, 27) : GetGrey(255), ink = dark ? GetGrey(255) : GetGrey(20), soft = dark ? GetGrey(165) : GetGrey(110), g = gr;
+		var card = flowCard(), w = o.w = card.w, h = o.h = card.h, live = !!gr, e = o.e, head = px(FLOW_HEAD), rowH = px(34), tone = shade(cardColour(e.key, 240), 0.95), paper = dark ? RGB(24, 24, 27) : GetGrey(255), ink = dark ? GetGrey(255) : GetGrey(20), soft = dark ? GetGrey(165) : GetGrey(110), g = gr;
 		if(!live) {
 			if(!flow.sheet || flow.sheet.Width != w || flow.sheet.Height != h) flow.sheet = gdi.CreateImage(w, h);
 			g = flow.sheet.GetGraphics(); g.SetTextRenderingHint(4);
@@ -5971,17 +6283,17 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			var on = live && zone("w-song" + i, x, ry, w, rowH, clip, {cursor: IDC_HAND, click: function() { o.pick = i; playRows(o.rows, i, e.name); }, menu: function(mx, my) { rowMenu(row, mx, my); }}), now = nowPlaying && nowPlaying.handle.Compare(row.handle);
 			if(on || o.pick == i) bar(x + px(8), ry, w - px(16), rowH, dark ? GetGrey(42) : GetGrey(238));
 			else if(i) bar(x + px(20), ry, w - px(40), 1, dark ? GetGrey(40) : GetGrey(234));
-			put(String(i + 1), fonts.small, now ? GREEN : soft, x + px(14), ry, px(36), rowH, DT_CENTER);
-			put(row.title, now ? fonts.semi : fonts.normal, now ? GREEN : ink, x + px(58), ry, w - px(160), rowH);
+			put(String(i + 1), fonts.small, now ? GREEN : soft, x + px(8), ry, px(36), rowH, DT_CENTER);
+			put(row.title, now ? fonts.semi : fonts.normal, now ? GREEN : ink, x + px(48), ry, w - px(140), rowH);
 			if(liked(row) && ry + rowH < end) smallIcon(g, "hearted", x + w - px(86), ry + rowH / 2, px(1) * 0.7, GREEN);
 			put(clock(row.length), fonts.small, soft, x + w - px(76), ry, px(54), rowH, DT_RIGHT);
 		});
 		g.FillSolidRect(x, y, w, head, tone);
-		var white = GetGrey(255), total = 0, ball = px(42), by = y + Math.round((head - ball) / 2);
+		var white = GetGrey(255), total = 0, ball = px(36), by = y + Math.round((head - ball) / 2);
 		o.rows.forEach(function(t) { total += t.length || 0; });
-		var link = live && zone("w-title", x + px(74), y, w - px(130), head, null, {tip: "Open the album page", click: function() { flow.open = null; openPage(e); }});
-		put(e.name, fonts.lyric, white, x + px(74), y + px(11), w - px(130), px(28));
-		put([e.sub, e.date ? String(e.date).slice(0, 4) : "", o.rows.length + (o.rows.length == 1 ? " song" : " songs"), clock(total)].filter(Boolean).join(" \u2022 "), fonts.small, mixWhite(tone, link ? 0.95 : 0.75), x + px(74), y + px(39), w - px(130), px(22));
+		var link = live && zone("w-title", x + px(66), y, w - px(116), head, null, {tip: "Open the album page", click: function() { flow.open = null; openPage(e); }});
+		put(e.name, fonts.semi, white, x + px(66), y + px(9), w - px(116), px(24));
+		put([e.sub, e.date ? String(e.date).slice(0, 4) : "", o.rows.length + (o.rows.length == 1 ? " song" : " songs"), clock(total)].filter(Boolean).join(" \u2022 "), fonts.small, mixWhite(tone, link ? 0.95 : 0.75), x + px(66), y + px(32), w - px(116), px(20));
 		playBall(g, x + px(18), by, ball);
 		if(live) zone("w-all", x + px(18), by, ball, ball, null, {tip: "Play " + e.name, click: function() { playRows(o.rows, 0, e.name); }});
 		var s = px(30), cx = x + w - s - px(12), cy = y + Math.round((head - s) / 2), m = Math.round(s / 2), u = px(5), near = live && zone("w-x", cx, cy, s, s, null, {tip: "Close", click: function() { flowTurn(false); }});
@@ -6006,12 +6318,13 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var b = self.flowBox, list = flow.of, back = dark ? RGB(8, 8, 10) : GetGrey(255), ink = dark ? GetGrey(255) : GetGrey(20), sub = dark ? GetGrey(165) : GetGrey(110), words = px(92), was = partNow, o = flow.open;
 		partNow = "flow";
 		var size = Math.round(Math.max(px(80), Math.min((b.h - words - px(12)) / 1.26, b.w * 0.4, px(480)))), cy = Math.round(Math.max(size * 0.56, (b.h - words - size * 1.24) / 2 + size / 2)), k = o ? o.part * o.part * (3 - 2 * o.part) : 0;
-		if(o && (o.h != Math.round(b.h - px(4)) || o.w != Math.round(Math.min(b.w - px(24), px(600))))) flowBack(o);
+		flow.size = size;
+		if(o && (o.h != flowCard().h || o.w != flowCard().w)) flowBack(o);
 		flowLoad();
 		var key = [b.w, b.h, size, cy, dark, flow.at, flow.changed, k == 1 ? "open" : k, list.length].join();
 		if(flow.key != key || !flow.raw) {
 			var v = ownPainter();
-			flow.seen = EoleFlow(v, {w: b.w, h: b.h, back: back & 0xFFFFFF, size: size, cy: cy, at: flow.at, count: list.length, tex: function(i) { return flowPlace(list[i]); }, flip: k, panel: o && [o.back, o.w, o.h, b.h / 2]});
+			flow.seen = EoleFlow(v, {w: b.w, h: b.h, back: back & 0xFFFFFF, size: size, cy: cy, at: flow.at, count: list.length, tex: function(i) { return flowPlace(list[i]); }, flip: k, panel: o && [o.back, o.w, o.h, cy]});
 			flow.raw = v.copy().CreateRawBitmap();
 			sweep(b.w * b.h * 8);
 			flow.key = key;
@@ -6020,10 +6333,10 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(o) {
 			zone("w-out", b.x, b.y, b.w, b.h, null, {cursor: IDC_ARROW, click: function() { flowTurn(false); }});
 			if(o.part == 1) { // turned over completely: a list like any other
-				var sx = b.x + Math.round((b.w - o.w) / 2), sy = b.y + Math.round((b.h - o.h) / 2);
+				var sx = b.x + Math.round((b.w - o.w) / 2), sy = b.y + Math.round(cy - o.h / 2);
 				zone("w-panel", sx, sy, o.w, o.h, null, {cursor: IDC_ARROW});
 				flowSheet(o, gr, sx, sy);
-				scrollbar(gr, flowScroll, {x: sx, y: sy + px(72), w: o.w, h: o.h - px(72)}, "flowBox");
+				scrollbar(gr, flowScroll, {x: sx, y: sy + px(FLOW_HEAD), w: o.w, h: o.h - px(FLOW_HEAD)}, "flowBox");
 			}
 			partNow = was;
 			return;
@@ -6799,7 +7112,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 
 		section("Library tools");
 		button("fix", "Fix split albums", "Finds albums that show up twice because some of their songs have no year or a slightly different name.", "Open", function() { openTools("fix"); });
-		button("edit", "Edit song info", "Artist, album, year and genre for many songs at once.", "Open", function() { openTools("edit"); });
+		button("edit", "Edit song info", "All songs in a table. Sort it, tick songs and give them the same artist, album or genre.", "Open", function() { openGrid(); });
 		button("mp3", "Convert to MP3", "Makes small copies of FLAC and other files, with the album art inside, ready for an iPod or a car.", "Open", function() { openConvert("mp3"); });
 		button("alac", "Convert to ALAC", "Makes lossless copies (Apple Lossless) of FLAC and other files, for iPhone, iPod and Mac.", "Open", function() { openConvert("alac"); });
 
@@ -6837,7 +7150,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 35, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 36, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
@@ -7104,6 +7417,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			return;
 		}
 		if(drag && drag.type == "flow") { flowDrag(); return; }
+		if(drag && drag.type == "column") { dragColumn(); return; }
 		if(drag && drag.type == "eq") { eqDrag(x, y); return; }
 		if(drag && drag.type == "pod") { podDrag(); return; }
 		if(drag && drag.type == "seek") { window.Repaint(); return; }
@@ -7130,6 +7444,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var z = zoneAt();
 		if(finder.active && (!z || z.key.slice(0, 2) != "f-")) finderFocus(false);
 		if((quick.active || seek.active || ask.active) && (!z || z.key.slice(0, 2) != "q-")) focusOn(null);
+		if(grid.active && (!z || z.key != "g-find")) focusOn(null);
+		if(grid.cell && !modal && !menuLevels.length && (!z || z.key != "g-cell" && !/^(bar-|x-)/.test(z.key))) gridCommit(true);
 		if(z && z.on.down) z.on.down();
 		this.pressed = z ? z.key : "";
 	};
@@ -7141,6 +7457,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			if(done.type == "edge") { drawer_width.setValue(Math.round(done.width / EoleScaling.getFactor()), false); relayout(); }
 			else if(done.type == "eq") window.Repaint();
 			else if(done.type == "slide") coloursChanged();
+			else if(done.type == "column") { keepColumns(); repaint(self.page); }
 			else if(done.type == "banner") { if(banner.of && Math.abs(banner.part - done.part) > 0.002) { placesOf()[plain(banner.of)] = Math.round(banner.part * 1000) / 1000; try { utils.WriteTextFile(bannerFile, JSON.stringify(bannerPlaces), false); } catch(e) {} } }
 			else if(done.type == "pod") podUp(done);
 			else if(done.type == "seek") { if(x >= 0 && fb.IsPlaying) fb.PlaybackTime = seekPart(done.bar) * done.length; window.Repaint(); }
@@ -7204,7 +7521,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		else if(modal) closeBio();
 		else if(creating) { creating = false; window.Repaint(); }
 		else if(finder.active) finderFocus(false);
-		else if(ask.active || tools.active) focusOn(null);
+		else if(grid.cell) gridCancel();
+		else if(ask.active || tools.active || grid.active) focusOn(null);
 		else if(quick.active || quick.text && page && !page.query) { quick.text = ""; quickFocus(false); quickChanged(); }
 		else if(small.on && small.list) setSmallList(false);
 		else if(small.on) setCompact(false);
@@ -7321,6 +7639,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 				return true;
 			case "eole_compact": setCompact(!small.on); return true;
 			case "eole_settings": openSettings(); return true;
+			case "eole_grid": openGrid(); return true;
 			case "eole_tools": openTools(tools.tab || "convert"); return true;
 			case "eole_equalizer": openEqualizer(); return true;
 			case "eole_prefs": try { prefs = JSON.parse(info); } catch(e) {} if(page && page.source.type == "settings") window.Repaint(); return true;

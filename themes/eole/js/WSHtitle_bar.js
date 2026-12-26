@@ -2064,6 +2064,7 @@ function draw_main_menu(x,y,forced){
 		});
 		basemenu.AppendMenuSeparator();
 		basemenu.AppendMenuItem(MF_STRING, 5815, "Settings");
+		basemenu.AppendMenuItem(MF_STRING, 5820, "Edit song info");
 		basemenu.AppendMenuItem(MF_STRING, 5819, "Library tools and converter");
 		basemenu.AppendMenuItem(MF_STRING, 5816, "Equalizer");
 		basemenu.AppendMenuItem(MF_STRING, 5810, "Dark theme");
@@ -2380,6 +2381,7 @@ function draw_main_menu(x,y,forced){
 	else if(idx == 5813) window.NotifyOthers("eole_compact", 1);
 	else if(idx == 5816) window.NotifyOthers("eole_equalizer", 1);
 	else if(idx == 5815) window.NotifyOthers("eole_settings", 1);
+	else if(idx == 5820) window.NotifyOthers("eole_grid", 1);
 	else if(idx == 5819) window.NotifyOthers("eole_tools", 1);
 	else if(idx == 5814) g_uihacks.toggleFullscreen();
     if (idx >= 4900 && idx <= 4907) { EoleScaling.setMode(idx - 4900); refreshTitleBarScale(); }

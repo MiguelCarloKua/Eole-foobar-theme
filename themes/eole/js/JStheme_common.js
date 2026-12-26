@@ -2061,6 +2061,23 @@ function showNowPlaying(force){
 		else window.NotifyOthers("FocusOnNowPlayingForce",fb.GetNowPlaying());
 	}
 }
+/* Writes fields of songs through the foo_eole component: the file is read first and everything else in it stays. The panels themselves would write
+   back what the player remembers of a file, and lose what another program has added to it. handles: an array or a handle list, values: one
+   object for every song, or a single one for all, keep: the old values go to eole-tags-old.txt. False when the component is not there. */
+var EoleTags = { write: function(handles, values, keep) {
+	var mark = String.fromCharCode, plain = function(v) { return String(v).replace(/[\u001c-\u001f\u0000]/g, " "); }, out = "", n = Array.isArray(handles) ? handles.length : handles.Count;
+	for(var i = 0; i < n; i++) {
+		var set = values.length == 1 ? values[0] : values[i], line = "";
+		for(var k in set) line += mark(31) + plain(k).toUpperCase() + mark(31) + (Array.isArray(set[k]) ? set[k] : [set[k]]).map(plain).join(mark(30));
+		if(line) out += handles[i].RawPath + mark(31) + handles[i].SubSong + line + mark(29);
+	}
+	if(!out) return true;
+	try {
+		utils.CreateFolder(fb.ProfilePath + "wsh-data");
+		utils.WriteTextFile(fb.ProfilePath + "wsh-data\\eole-tags.txt", (keep ? mark(28) : "") + out, false);
+		return fb.RunMainMenuCommand("Playback/Eole write tags");
+	} catch(e) { console.log("Eole tags: " + e); return false; }
+} };
 function rateAlbum(new_rating, old_rating, metadbs){
 	let arr = [];
 	//for (let i = 0; i < metadbs.Count; ++i) {
@@ -2069,7 +2086,7 @@ function rateAlbum(new_rating, old_rating, metadbs){
 		});
 	//}
 	g_avoid_metadb_updated = true;
-	metadbs.UpdateFileInfoFromJSON(JSON.stringify(arr));
+	if(!EoleTags.write(metadbs, arr)) metadbs.UpdateFileInfoFromJSON(JSON.stringify(arr));
 	window.NotifyOthers('rating_album_updated',metadbs);
 	return new_rating;
 }
@@ -2106,7 +2123,7 @@ function rateSong(new_rating, old_rating, metadb){
 					"rating" : new_rating,
 				});
 
-				metadbList.UpdateFileInfoFromJSON(JSON_stringify(arr));
+				if(!EoleTags.write(metadbList, arr)) metadbList.UpdateFileInfoFromJSON(JSON_stringify(arr));
 				metadbList = undefined;
 				return new_rating;
 			};
@@ -2123,7 +2140,7 @@ function rateSong(new_rating, old_rating, metadb){
 				"rating" : "",
 			});
 
-			metadbList.UpdateFileInfoFromJSON(JSON_stringify(arr));
+			if(!EoleTags.write(metadbList, arr)) metadbList.UpdateFileInfoFromJSON(JSON_stringify(arr));
 			metadbList = undefined;
 			return 0;
 		};
@@ -2145,7 +2162,7 @@ function SetGenre(GenreNumber, plist_items, max_items, clean_file){
 					});
 				}
 				var str = JSON_stringify(arr);
-				plist_items.UpdateFileInfoFromJSON(str);
+				if(!EoleTags.write(plist_items, arr)) plist_items.UpdateFileInfoFromJSON(str);
 			}
 		}
         var QuestionString = "Updating "+plist_items.Count+" files genre to '"+g_genre_cache.genreList[GenreNumber][0]+"' ?";

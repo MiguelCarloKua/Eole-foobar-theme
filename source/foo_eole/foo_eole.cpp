@@ -7,6 +7,7 @@
 //  * icon next to the clock
 //  * look of the popup menus
 //  * runs the visualizations of the Windows Media Player in a process of its own (originals.h)
+//  * writes the info of songs for the theme, without touching anything else in the files (tags.h)
 //  * window icon from <profile>\themes\eole\img\eole.ico
 // The interface declarations below follow the foobar2000 SDK (c) Peter Pawlowski, see sdk-license.txt.
 // Built with clang for the MSVC C++ ABI, without a C++ runtime: no exceptions, no RTTI, no static constructors.
@@ -567,14 +568,15 @@ static void __stdcall applyIcon(HWND, unsigned, uintptr_t timer, DWORD) {
 #include "menus.h"
 #include "tips.h"
 #include "originals.h"
+#include "tags.h"
 
 struct commands final : mainmenu_commands {
 	STATIC_SERVICE(id_menu)
 	// 0, 1: karaoke. 2: transitions off. 3 to 8: crossfade of 2 to 12 seconds. 9 to 14: the same for the DJ mix. 15, 16: equalizer. From 17: the list below.
-	uint32_t get_command_count() override { return 17 + 17; }
+	uint32_t get_command_count() override { return 17 + 18; }
 	static const char* extra(uint32_t i) {
-		static const char* const names[17] = {"Eole spatial audio off", "Eole spatial audio headphones light", "Eole spatial audio headphones normal", "Eole spatial audio headphones wide", "Eole spatial audio speakers light", "Eole spatial audio speakers normal", "Eole spatial audio speakers wide",
-			"Eole tray icon on", "Eole tray icon off", "Eole close to tray on", "Eole close to tray off", "Eole song notices on", "Eole song notices off", "Eole hide to tray", "Eole voice play", "Eole voice stop", "Eole icon again"};
+		static const char* const names[18] = {"Eole spatial audio off", "Eole spatial audio headphones light", "Eole spatial audio headphones normal", "Eole spatial audio headphones wide", "Eole spatial audio speakers light", "Eole spatial audio speakers normal", "Eole spatial audio speakers wide",
+			"Eole tray icon on", "Eole tray icon off", "Eole close to tray on", "Eole close to tray off", "Eole song notices on", "Eole song notices off", "Eole hide to tray", "Eole voice play", "Eole voice stop", "Eole icon again", "Eole write tags"};
 		return names[i - 17];
 	}
 	GUID get_command(uint32_t i) override { if (i < 2) return i ? id_cmd_off : id_cmd_on; GUID g = id_cmd_mix; g.d[7] = (uint8_t)(g.d[7] + i); return g; }
@@ -636,7 +638,8 @@ struct commands final : mainmenu_commands {
 		else if (i < 13) g_tray.notices = i == 11;
 		else if (i == 13) g_tray.hide();
 		else if (i < 16) voice(i == 14);
-		else newIcon();
+		else if (i == 16) newIcon();
+		else tag_job::run();
 	}
 	void execute(uint32_t i, void*) override { if (i > 16) more(i - 17); else if (i < 2) karaoke(i == 0); else if (i > 14) equalizer(i == 15); else transitions(i == 2 ? 0 : i < 9 ? 1 : 2, i == 2 ? 0 : length(i)); }
 };
@@ -722,7 +725,7 @@ struct about final : componentversion {
 	STATIC_SERVICE(id_version)
 	void get_file_name(string_base& out) override { put(out, g_file); }
 	void get_component_name(string_base& out) override { put(out, "Eole companion"); }
-	void get_component_version(string_base& out) override { put(out, "1.10"); }
+	void get_component_version(string_base& out) override { put(out, "1.11"); }
 	void get_about_message(string_base& out) override { put(out, "Karaoke, song transitions, equalizer, spatial audio, menus, tray and window icon for the Eole theme.\nKaraoke removes what both speakers share, so it needs stereo music. Backing vocals and echo stay."); }
 };
 
