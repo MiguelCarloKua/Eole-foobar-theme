@@ -5,6 +5,7 @@ var EoleLayout = {
     },
     // Rounded panels with a gap between them: drawer, main view and right panel.
     frame: function (w, h, top, controls, s) {
+        top += s.banner_px || 0;
         var g = s.gap, height = Math.max(0, h - top - controls - g - (s.nav_px || 0)), left = s.drawer_px ? g + s.drawer_px + g : g, right = s.right_px ? s.right_px + g : 0;
         return {
             drawer: { x: g, y: top, w: s.drawer_px, h: height },
@@ -193,6 +194,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
             s.page_open = shell.sheetOpen() || shell.pageOpen() || shell.modalOpen(); // both need the space of the main view
             s.right_px = s.full_lyrics ? 0 : shell.rightWidth(window.Width);
             s.gap = s.layout_state === 0 && !s.full_lyrics ? EoleScaling.scale(8) : 0;
+            s.banner_px = s.gap ? shell.bannerHeight() : 0; // a new version is announced between the title bar and the panels
         }
         return s;
     }

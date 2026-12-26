@@ -1,6 +1,7 @@
 {
-	"version": 30,
-	"file": "eole-new-look-30.zip",
-	"size": 811404,
-	"sha256": "1a19e11f65a6932fd7dfc6370b5871df01751e8977cdc674d0b2b20a7bb49d17"
+	"version": 31,
+	"file": "eole-new-look-31.zip",
+	"size": 812614,
+	"sha256": "a346f035cf55dc96390fd8ce2044ea4a7bc0e29eba97510c11b4b7684646103b",
+	"note": "a banner for updates, and no blank panels after resizing"
 }

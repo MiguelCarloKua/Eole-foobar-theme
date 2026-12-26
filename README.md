@@ -19,13 +19,13 @@ It downloads foobar2000 from foobar2000.org and Eole from here. Your settings st
 
 By hand: unpack the `eole-new-look` zip from the [updates folder](updates) into your profile folder (`%AppData%\foobar2000-v2`), over the original theme.
 
-After that, new versions show up in the player: Home > **Update available**, or Settings > Updates. Nothing is installed without a click, and a backup is kept.
+After that, new versions show up in the player: a banner on top of every page, or Settings > Updates. Nothing is installed without a click, and a backup is kept.
 
 ## Source
 
 - `themes/eole/js/JSdrawer.js` is most of the new look.
 - `source/foo_eole` is the small component `foo_eole.dll` (sound, tray icon, menus). Build it with `build.sh`.
-- `updates/latest.json` names the newest version, its zip and checksum. The player reads it once a day.
+- `updates/latest.json` names the newest version, its zip and checksum. The player reads it at every start and every 30 minutes.
 - `source/visuals` is the renderer of the visualizers and Cover Flow (`JSvisuals.wasm`).
 
 It has been tested with the real foobar2000 on Linux (Wine).

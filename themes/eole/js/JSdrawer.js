@@ -4133,7 +4133,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		};
 		link("h-albums", "Album list", function() { homeBase = false; page = null; relayout(); tellPage(); });
 		link("h-flow", "Cover Flow", openAlbums);
-		if(news.found && !news.busy) { var upText = "Update available", upW = gr.CalcTextWidth(upText, fonts.chip) + px(26), upX = linkX - upW; if(upX > cx) { var upOn = zone("h-update", upX, y, upW, px(32), box, {click: askUpdate}); round(gr, upX, y, upW, px(32), px(32), upOn ? mixWhite(GREEN, 0.15) : GREEN); text(gr, upText, fonts.chip, GetGrey(0), upX, y, upW, px(32), DT_CENTER); } }
+		if(news.found && !news.busy && !self.bannerHeight()) { var upText = "Update available", upW = gr.CalcTextWidth(upText, fonts.chip) + px(26), upX = linkX - upW; if(upX > cx) { var upOn = zone("h-update", upX, y, upW, px(32), box, {click: askUpdate}); round(gr, upX, y, upW, px(32), px(32), upOn ? mixWhite(GREEN, 0.15) : GREEN); text(gr, upText, fonts.chip, GetGrey(0), upX, y, upW, px(32), DT_CENTER); } }
 		y += px(48);
 		if(homeTab == "all") {
 			var gap = px(9), n = Math.max(1, Math.min(4, Math.floor((w + gap) / px(205)))), tw = Math.floor((w - (n - 1) * gap) / n), th = px(56), shown = n == 1 ? 6 : home.tiles.length - home.tiles.length % n || home.tiles.length;
@@ -6250,7 +6250,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		section("Updates");
 		if(news.found && !news.busy) button("upd", "Version " + news.found.version + " is available", "You have version " + VERSION + ". Found in " + news.found.from + ".", "Update", askUpdate);
 		else button("upd", "Eole new look, version " + VERSION, news.busy ? news.busy + "\u2026" : news.said || (news.repo ? "Looks in your Downloads folder and at github.com/" + news.repo + "." : "Looks for a newer eole-new-look zip in your Downloads folder."), "Check now", function() { lookForUpdate(true); });
-		option("upauto", "Check by itself", "Once a day. Nothing is installed without your click.", news.auto, function() { news.auto = !news.auto; window.SetProperty("UPDATE automatic", news.auto); window.Repaint(); });
+		option("upauto", "Check by itself", "At every start and every 30 minutes. A banner shows a new version, nothing is installed without your click.", news.auto, function() { news.auto = !news.auto; window.SetProperty("UPDATE automatic", news.auto); window.Repaint(); });
 		button("uprepo", "GitHub repository", news.repo || "Not set. New versions there can then be installed from here.", news.repo ? "Change" : "Set", askRepository);
 
 		section("foobar2000");
@@ -6275,7 +6275,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 30, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 31, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
@@ -6284,16 +6284,44 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function versionOf(name) { var m = /eole-new-look-(\d+)\.zip$/i.exec(String(name)); return m ? Number(m[1]) : 0; }
 	function better(n) { return n > VERSION && (!news.found || n > news.found.version); }
+	/* The banner: on every page as long as a newer version waits. The cross hides it until the next start, not for good. */
+	this.bannerHeight = function() { return (news.found && news.hidden != news.found.version || /^(Downloading|Closing)/.test(news.busy)) && !full && !small.on ? px(52) : 0; };
+	var bannerShown = 0;
+	function bannerChanged() { var h = self.bannerHeight(); if(h != bannerShown) { bannerShown = h; relayout(); } window.Repaint(); }
+	function drawBanner(gr) {
+		var h = self.bannerHeight(), f = self.frame;
+		if(!h || !f) return;
+		var gap = px(8), y = f.main.y - h, x = gap, w = window.Width - 2 * gap, high = h - gap, found = news.found, bright = ((GREEN >> 16 & 255) * 299 + (GREEN >> 8 & 255) * 587 + (GREEN & 255) * 114) / 1000 > 120, ink = bright ? GetGrey(12) : GetGrey(255), right = x + w - px(8);
+		surf(gr, "frame", 0, y, window.Width, h); // a page may have been painted up to here
+		round(gr, x, y, w, high, px(9), GREEN);
+		var cy = y + Math.round(high / 2), ix = x + px(26), t = 1.6 * px(1);
+		gr.SetSmoothingMode(2);
+		gr.DrawLine(ix, cy - px(7), ix, cy + px(3), t, ink); gr.DrawLine(ix - px(4), cy - px(1), ix, cy + px(3), t, ink); gr.DrawLine(ix + px(4), cy - px(1), ix, cy + px(3), t, ink); gr.DrawLine(ix - px(7), cy + px(7), ix + px(7), cy + px(7), t, ink);
+		gr.SetSmoothingMode(0);
+		if(!found || news.busy && news.busy != "Looking for updates") { text(gr, news.busy + "\u2026", fonts.semi, ink, x + px(48), y, w - px(60), high); return; }
+		var s = px(28), on = zone("u-close", right - s, cy - px(14), s, s, null, {tip: "Not now", click: function() { news.hidden = found.version; bannerChanged(); }}), m = right - s / 2;
+		if(on) round(gr, right - s, cy - px(14), s, s, s, alpha(ink, 0.14));
+		gr.SetSmoothingMode(2);
+		gr.DrawLine(m - px(5), cy - px(5), m + px(5), cy + px(5), 1.4 * px(1), ink); gr.DrawLine(m - px(5), cy + px(5), m + px(5), cy - px(5), 1.4 * px(1), ink);
+		gr.SetSmoothingMode(0);
+		var label = "Update", bw = gr.CalcTextWidth(label, fonts.semi) + px(34), bx = right - s - px(10) - bw, over1 = zone("u-now", bx, cy - px(15), bw, px(30), null, {click: askUpdate});
+		round(gr, bx, cy - px(15), bw, px(30), px(30), over1 ? mixWhite(ink, bright ? 0.2 : 0) : ink);
+		text(gr, label, fonts.semi, bright ? GetGrey(255) : GetGrey(12), bx, cy - px(15), bw, px(30), DT_CENTER);
+		var tx = x + px(48), room = bx - px(14) - tx, head = "Eole version " + found.version + " is available", hw = Math.min(room, gr.CalcTextWidth(head, fonts.semi) + px(4));
+		text(gr, head, fonts.semi, ink, tx, y, hw, high);
+		if(room - hw > px(120)) text(gr, found.note ? "New: " + found.note : "You have version " + VERSION + ".", fonts.normal, alpha(ink, 1), tx + hw + px(10), y, room - hw - px(10), high);
+	}
 	function lookForUpdate(asked, near) { // near = only in the Downloads folder
 		if(news.busy) return;
-		news.said = "";
-		news.found = null;
+		if(asked) { news.asked = true; news.busy = "Looking for updates"; news.hidden = 0; window.Repaint(); }
+		if(Date.now() - news.looking < 180000) return; // that one brings the answer
+		if(asked) news.said = "";
+		if(news.found && news.found.path && !utils.FileExists(news.found.path)) news.found = null;
 		try { var folder = downloadsFolder(); if(folder) utils.Glob(folder + "\\eole-new-look-*.zip").forEach(function(p) { if(better(versionOf(p))) news.found = {version: versionOf(p), path: p, from: "your Downloads folder"}; }); } catch(e) {}
-		if(near) { if(news.found) window.Repaint(); return; }
-		var done = function(trouble) { news.busy = ""; news.said = trouble || (news.found ? "" : "You have the newest version, " + VERSION + "."); if(!asked && trouble) news.said = ""; window.SetProperty("UPDATE looked", String(Date.now())); window.Repaint(); };
+		if(near) { bannerChanged(); return; }
+		news.looking = Date.now();
+		var done = function(trouble) { news.looking = 0; if(news.asked) { news.busy = news.busy == "Looking for updates" ? "" : news.busy; news.said = trouble || (news.found ? "" : "You have the newest version, " + VERSION + "."); news.asked = false; } bannerChanged(); };
 		if(!news.repo) { done(""); return; }
-		news.busy = "Looking for updates";
-		window.Repaint();
 		utils.CreateFolder(fb.ProfilePath + "wsh-data");
 		utils.CreateFolder(UPDATE_DIR);
 		try {
@@ -6304,7 +6332,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 				try {
 					var l = JSON.parse(utils.ReadTextFile(UPDATE_DIR + "latest.json")), n = versionOf(l.file);
 					if(!/^eole-new-look-\d+\.zip$/.test(l.file) || !/^[0-9a-f]{64}$/i.test(l.sha256)) throw new Error("incomplete");
-					if(better(n)) news.found = {version: n, url: place + l.file, size: Number(l.size) || 0, sum: l.sha256, from: "github.com/" + news.repo};
+					if(better(n)) news.found = {version: n, url: place + l.file, size: Number(l.size) || 0, sum: l.sha256, note: String(l.note || "").replace(/[\x00-\x1f]/g, " ").slice(0, 120), from: "github.com/" + news.repo};
 					done("");
 				} catch(e) { done("The answer of GitHub could not be read."); }
 			}, plainRead = function() { read("latest.json", place + "latest.json", answer); };
@@ -6318,9 +6346,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 					done("");
 				} catch(e) { done("The answer of GitHub could not be read."); }
 			};
-			// The plain address can be five minutes behind, so a click asks the interface of GitHub. That one allows 60 questions an hour, the plain one is there when it refuses.
-			if(asked) read("latest.json", GITHUB + "repos/" + news.repo + "/contents/updates/latest.json?ref=new-look", function(code) { if(code == "200") answer(code); else plainRead(); }, ["--header", "Accept:application/vnd.github.raw"]);
-			else plainRead();
+			// The plain address can be five minutes behind, so the interface of GitHub is asked first. That one allows 60 questions an hour, the plain one is there when it refuses.
+			read("latest.json", GITHUB + "repos/" + news.repo + "/contents/updates/latest.json?ref=new-look", function(code) { if(code == "200") answer(code); else plainRead(); }, ["--header", "Accept:application/vnd.github.raw"]);
 		} catch(e) { done("The search could not start."); }
 	}
 	var GITHUB = "https://api.github.com/", GITHUB_RAW = "https://raw.githubusercontent.com/", GITHUB_FILES = "https://github.com/";
@@ -6330,11 +6357,11 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		openForm({title: "Update to version " + f.version + "?", note: "From " + f.from + ". foobar2000 closes, the new version is installed and it opens again, which takes about half a minute. Your playlists, settings and keys stay, and the version you have now is kept as a backup.", ok: "Update", done: function() { setTimeout(getUpdate, 50); }});
 	}
 	function getUpdate() {
-		var f = news.found, failed = function(why) { news.busy = ""; news.said = why; window.Repaint(); };
+		var f = news.found, failed = function(why) { news.busy = ""; news.said = why; bannerChanged(); tell(why, "Update"); };
 		if(!f || news.busy) return;
 		if(f.path) { installUpdate(f.path, ""); return; }
 		news.busy = "Downloading version " + f.version;
-		window.Repaint();
+		bannerChanged();
 		var file = "eole-new-look-" + f.version + ".zip";
 		try {
 			runHidden("curl.exe", ["--fail", "--location", "--silent", "--show-error", "--retry", "3", "--connect-timeout", "20", "--output", file, f.url], UPDATE_DIR, 600000, function(ok, why) {
@@ -6384,15 +6411,16 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		} catch(e) { news.said = "Windows PowerShell could not be started."; console.log("Eole update: " + e); window.Repaint(); return; }
 		endOriginals();
 		news.busy = "Closing foobar2000";
-		window.Repaint();
+		bannerChanged();
 		setTimeout(function() { fb.Exit(); }, 600);
 	}
-	setTimeout(function() { // what the last update did, and once a day a look for a new one
+	setTimeout(function() { // what the last update did, then a look for a new one, and again every half an hour
 		var log = UPDATE_DIR + "result.txt", told = "";
 		try { if(utils.FileExists(log)) { told = utils.ReadTextFile(log).replace(/\u0000/g, "").trim(); utils.RemovePath(log); } } catch(e) {}
 		if(/ok$/.test(told)) news.said = "Updated to version " + VERSION + ".";
 		else if(/failed/.test(told)) { news.said = "The update did not work: " + told.replace(/^.*?failed /, "") + " Your version is unchanged."; if(!small.on) tell(news.said, "Update"); }
-		if(news.auto) { var said = news.said; lookForUpdate(false, !news.repo || Date.now() - Number(window.GetProperty("UPDATE looked", "0")) < 20 * 3600000); if(said) news.said = said; }
+		if(news.auto) { lookForUpdate(false, !news.repo); }
+		setInterval(function() { if(news.auto) lookForUpdate(false, !news.repo); }, 1800000);
 	}, 9000);
 	function askRepository() {
 		openForm({title: "Updates from GitHub", note: "The repository that carries the eole-new-look zips. Only install updates from a repository you trust, they can run on your computer.", ok: "Save", fields: [{id: "repo", label: "Owner and name", text: news.repo, hint: "owner/repository", most: 140}], done: function(v) {
@@ -6450,8 +6478,18 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		loadCovers();
 		loadPhotos();
 	}
+	/* After a change of size Windows asks for everything once more, without telling so. A moving backdrop that wants only its own part
+	   at that moment would leave the rest blank, so everything is drawn for a while, and once at the end. */
+	var sizeSeen = "", wholeUntil = 0, sizeTimer = 0;
 	this.paint = function(gr) {
-		var list = wanted, some = false;
+		var list = wanted, some = false, size = window.Width + "x" + window.Height;
+		if(size != sizeSeen) {
+			sizeSeen = size;
+			wholeUntil = Date.now() + 700;
+			clearTimeout(sizeTimer);
+			sizeTimer = setTimeout(function() { window.Repaint(); }, 750);
+		}
+		if(Date.now() < wholeUntil) whole = true;
 		for(var n in list) some = true;
 		wanted = {};
 		if(!whole && some && this.frame && !motion && !modal && !menuLevels.length && !small.on && !creating && !sheet && !slideTimer && !zoomNow && (!drag || drag.type == "flow" || drag.type == "scroll") && !phone()) {
@@ -6485,6 +6523,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(creating && !bare && this.drawer) drawCreateMenu(gr, this.drawer, 0, this.drawer.y + px(44));
 		drawPart(gr, "right");
 		if(phone() && !full) drawNav(gr);
+		drawBanner(gr);
 		if(modal && modal.form) this.formTop = modal;
 		if(modal && !bare) { if(modal.form) { if(modal.form.under && modal.form.under.equalizer) { modal = modal.form.under; var top = this.formTop; try { drawEqualizer(gr); } finally { modal = top; } } drawForm(gr); } else if(modal.equalizer) drawEqualizer(gr); else drawBio(gr); }
 		if(!bare) drawMenus(gr);
