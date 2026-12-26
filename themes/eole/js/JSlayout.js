@@ -302,7 +302,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         on_playback_starting = function (cmd) { shell.starting(cmd); };
         on_playback_stop = function (reason) { shell.playbackChanged(false, reason); };
         on_playback_queue_changed = on_playback_order_changed = function () { shell.queueChanged(); };
-        on_playback_seek = function () { shell.lyricsTick(); };
+        on_playback_seek = function () { shell.sought(); shell.lyricsTick(); };
         on_volume_change = function () { if (shell.compactOn()) window.Repaint(); };
         on_playback_pause = function (state) { shell.paused(!!state); if (shell.compactOn()) window.Repaint(); };
         on_http_request_done = function (id, success, text, status) { shell.httpDone(id, success, text, status); };

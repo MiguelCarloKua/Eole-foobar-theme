@@ -584,7 +584,7 @@ function EoleShell(relayout) {
 			if(page && page.query) runSearch(page.query, true);
 			else if(page && page.source.type == "all") openPage(allSongs(), true);
 			else if(page && page.source.type == "home") { homeParts = null; }
-			else if(page && ["playlist", "mix", "settings", "shelf", "ask", "dj", "tools"].indexOf(page.source.type) < 0) {
+			else if(page && ["playlist", "mix", "settings", "shelf", "ask", "tools"].indexOf(page.source.type) < 0) {
 				var list = getLibrary()[page.source.type == "album" ? "albums" : "artists"].filter(function(e) { return e.key == page.source.key; })[0];
 				if(list) openPage(list, true); else self.closePage();
 			}
@@ -644,6 +644,10 @@ function EoleShell(relayout) {
 			result = ready ? image : image.Resize(size, size, 7);
 			result.ApplyMask(coverMask(size, circle));
 		} catch(e) { result = false; }
+		if(result && key.indexOf("photo:") === 0) try { // some artists are only a black square there; then a cover is nicer
+			var name = key.slice(6, key.lastIndexOf("|")), most = JSON.parse(result.GetColourSchemeJSON(2))[0];
+			if(most.freq > 0.93) { photos[name] = false; result = false; setTimeout(repaintAll, 0); }
+		} catch(e) {}
 		covers[key] = result;
 		if(result) anySize[key.slice(0, key.lastIndexOf("|"))] = key;
 		coverOrder.push(key);
@@ -1073,7 +1077,7 @@ function EoleShell(relayout) {
 		var pos = Math.round(drawerScroll.pos), first = Math.floor(pos / rowH), th = Math.round(fonts.size * 1.5), playing = fb.IsPlaying ? plman.PlayingPlaylist : -1;
 		for(var i = first; i < list.length && i * rowH - pos < box.h; i++) (function(e) {
 			var ry = y + i * rowH - pos, key = "e-" + e.key;
-			var h = zone(key, d.x + px(6), ry, d.w - px(12), rowH, box, {tip: e.type == "dj" ? djNow() ? "DJ\nPlaying " + djNow().set.title : "DJ\nClick to start listening" : narrow ? e.name : "", click: function() { openPage(e); }, dbl: function() { playEntry(e); }, menu: function(mx, my) { entryMenu(e, mx, my); }});
+			var h = zone(key, d.x + px(6), ry, d.w - px(12), rowH, box, {tip: e.type == "dj" ? djNow() ? "DJ, playing " + djNow().set.title + "\nClick to switch it up" : "DJ\nClick to start listening" : narrow ? e.name : "", click: function() { openPage(e); }, dbl: function() { playEntry(e); }, menu: function(mx, my) { entryMenu(e, mx, my); }});
 			var current = page && !page.query && page.source.key == e.key;
 			if(h || current) round(gr, d.x + px(6), ry, d.w - px(12), rowH, px(6), current ? col.card : col.hover);
 			var cx = narrow ? d.x + Math.round((d.w - size) / 2) : d.x + pad;
@@ -1291,7 +1295,12 @@ function EoleShell(relayout) {
 		]);
 	}
 	function entryMenu(e, x, y) {
-		if(e.type == "ask" || e.type == "dj") return;
+		if(e.type == "dj") {
+			var on = djNow();
+			openMenu([{label: on ? "Switch it up" : "Start", icon: on ? "next" : "play", run: openDj}, on && {label: "Stop the DJ", run: function() { djStop(); }}, {label: "What comes next", icon: "queue", run: function() { showRight("queue"); }}, {line: true}, {label: "DJ settings", run: function() { settingsAt = "dj"; openSettings(); }}], x, y);
+			return;
+		}
+		if(e.type == "ask") return;
 		var own = e.type == "playlist", mine = own && editable(e), fixed = own && locked(e.index), list = function() { return handles(entryTracks(e)); };
 		openMenu([
 			{label: "Play", icon: "play", key: "Space", run: function() { playEntry(e); }},
@@ -1725,7 +1734,6 @@ function EoleShell(relayout) {
 		var pad = px(24), x = p.x + pad, w = p.w - 2 * pad, box = {x: p.x, y: p.y, w: p.w, h: p.h}, pos = Math.round(pageScroll.pos), y = p.y + px(16) - pos, rowH = rowHeight(), headH = px(36);
 		if(page.source.type == "settings") { drawSettings(gr, p, x, y, w, box, pos); return; }
 		if(page.source.type == "ask") { drawAsk(gr, p, x, y, w, box, pos); return; }
-		if(page.source.type == "dj") { drawDj(gr, p, x, y, w, box, pos); return; }
 		if(page.source.type == "tools") { drawTools(gr, p, x, y, w, box, pos); return; }
 		if(page.source.type == "shelf") { drawShelfPage(gr, p, x, y, w, box, pos); return; }
 		if(page.source.type == "artist") { drawArtist(gr, p, x, w, box, pos); return; }
@@ -2072,6 +2080,46 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 
 	/* ---------- lyrics ---------- */
 	var lyrics = {lines: null, timed: false, current: -1}, lyricsTimer = 0, eslyric = null; // null = not asked yet, false = not installed
+	/* Some lyrics carry a time for every word, <01:23.45> before it. Then {at: place in the text, time} is kept for the karaoke. */
+	function wordTimes(line) {
+		var out = [], plainText = "", m, rest = line, stamp = /^(?:<|\[)(\d+):(\d+(?:[.:]\d+)?)(?:>|\])/;
+		while(rest) {
+			if((m = stamp.exec(rest))) { out.push({at: plainText.replace(/^\s+/, "").length, time: m[1] * 60 + parseFloat(m[2].replace(":", "."))}); rest = rest.slice(m[0].length); }
+			else { var c = rest.charAt(0); rest = rest.slice(1); if(!(/\s/.test(c) && /(^|\s)$/.test(plainText))) plainText += /\s/.test(c) ? " " : c; }
+		}
+		return out.length > 1 ? out : null;
+	}
+	function sungPart(i) { // how many letters of this line are sung by now, with a fraction
+		var l = lyrics.lines[i], next = lyrics.lines[i + 1], now = fb.PlaybackTime + 0.05, n = l.text.length;
+		if(l.words) {
+			for(var k = l.words.length - 1; k >= 0; k--) if(now >= l.words[k].time) {
+				var from = l.words[k], to = l.words[k + 1] || {at: n, time: Math.min(from.time + 1.2, next ? next.time : from.time + 1.2)};
+				return from.at + (to.at - from.at) * Math.max(0, Math.min(1, (now - from.time) / Math.max(0.05, to.time - from.time)));
+			}
+			return 0;
+		}
+		// only the beginning of the line is known: a word takes as long as it is long, and the line is not stretched over a long pause
+		var words = l.text.split(" "), room = next ? next.time - l.time : 6, weight = 0, sizes = words.map(function(w) { var v = Math.max(1, (w.match(/[aeiouy\u00c0-\u024f]+/gi) || []).length) + 0.12 * w.length + 0.25 + (/[,.;!?]$/.test(w) ? 0.5 : 0); weight += v; return v; });
+		var part = Math.max(0, now - l.time) / Math.max(0.4, Math.min(room * 0.94, weight * 0.34 + 0.5)) * weight, at = 0;
+		for(var j = 0; j < words.length; j++) { if(part < sizes[j]) return at + words[j].length * part / sizes[j]; part -= sizes[j]; at += words[j].length + 1; }
+		return n;
+	}
+	function singLine(gr, i, row, font, x, y, w, lh, colour, ink) { // word by word: sung ones in colour, the others plain, and the one between both filled as far as the voice is
+		var sung = sungPart(i), at = 0, wide = function(v) { return gr.CalcTextWidth(v.replace(/ $/, "\u00a0"), font); };
+		if(!row.sing) row.sing = row.parts.map(function(p) { var words = [], from = 0, all = p.trim(); all.split(" ").forEach(function(v) { words.push({text: v, from: from, x: from ? wide(all.slice(0, from)) : 0}); from += v.length + 1; }); return {words: words, length: all.length}; });
+		row.sing.forEach(function(p, n) {
+			p.words.forEach(function(v) {
+				var here = sung - at - v.from, vx = x + v.x, vy = y + n * lh, room = w - v.x + px(20);
+				if(here >= v.text.length) { text(gr, v.text, font, colour, vx, vy, room, lh, DT_LEFT, true); return; }
+				text(gr, v.text, font, ink, vx, vy, room, lh, DT_LEFT, true);
+				if(here <= 0) return;
+				var whole = Math.floor(here), a = whole ? wide(v.text.slice(0, whole)) : 0, fill = Math.round(a + (wide(v.text.slice(0, whole + 1)) - a) * (here - whole));
+				if(fill > 0) text(gr, v.text, font, colour, vx, vy, fill, lh, DT_LEFT, true); // the letters are cut off where the voice is
+			});
+			at += p.length + 1;
+		});
+	}
+	function singColour(bright) { var v = ((GREEN >> 16 & 255) * 299 + (GREEN >> 8 & 255) * 587 + (GREEN & 255) * 114) / 1000; return bright ? v > 90 ? shade(GREEN, 0.5) : GREEN : v < 110 ? mixWhite(GREEN, 0.4) : GREEN; }
 	function parseLyrics(value) {
 		var lines = [], timed = false, offset = 0;
 		String(value || "").split(/\r\n|\r|\n/).forEach(function(line) {
@@ -2079,8 +2127,9 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			if(shift) { offset = Number(shift[1]) / 1000; return; }
 			if(/^\[(ar|ti|al|by|re|ve|length|au|la|tool|kana|id|hash|sign|total|qq|encoding):/i.test(line)) return;
 			while((m = line.match(/^\s*\[(\d+):(\d+(?:[.:]\d+)?)\]/))) { stamps.push(m[1] * 60 + parseFloat(m[2].replace(":", "."))); line = line.slice(m[0].length); }
+			var words = stamps.length == 1 ? wordTimes(line.replace(/\s+$/, "")) : null;
 			line = line.replace(/<\d+:\d+(?:[.:]\d+)?>|\[\d+:\d+(?:[.:]\d+)?\]/g, "").replace(/\s+/g, " ").trim();
-			if(stamps.length) { timed = true; stamps.forEach(function(t) { lines.push({time: Math.max(0, t - offset), text: line}); }); }
+			if(stamps.length) { timed = true; stamps.forEach(function(t) { lines.push({time: Math.max(0, t - offset), text: line, words: words && words.map(function(o) { return {at: o.at, time: o.time - offset}; })}); }); }
 			else lines.push({time: -1, text: line});
 		});
 		if(timed) lines = lines.filter(function(l) { return l.time >= 0; }).sort(function(a, b) { return a.time - b.time; });
@@ -2475,6 +2524,11 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(bw) { round(gr, right - bw, by, bw, bh, px(4), RGB(236, 230, 190)); text(gr, tapeOf.kind, fonts.semi, RGB(26, 24, 18), right - bw, by, bw, bh, DT_CENTER); }
 		text(gr, nowPlaying.artist, large ? fonts.head : fonts.semi, RGB(226, 224, 206), tx, mid + px(3), right - tx - bw - px(12), top + h - gap - mid);
 	}
+	var singTimer = 0;
+	function sing() { // a moving backdrop repaints anyway
+		if(!karaokeOn || !self.lyricsArea || small.on || !fb.IsPlaying || !lyrics.timed) { clearInterval(singTimer); singTimer = 0; return; }
+		if(!fb.IsPaused && !spectrumTimer) repaint(self.lyricsArea);
+	}
 	function drawLyricsView(gr) {
 		var r = self.lyricsArea, id = nowPlaying ? albumId(nowPlaying) : "";
 		if(nowPlaying && covers[id + "|240"] === undefined) coverQueue.push({key: id + "|240", handle: nowPlaying.handle, size: 240, circle: false});
@@ -2502,7 +2556,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			if(y > r.y + r.h || y + row.h < r.y + head) return;
 			var over = lyrics.timed && zone("l-" + i, r.x + pad, y, w, row.h, box, {click: function() { lyricsHeld = 0; fb.PlaybackTime = lyrics.lines[i].time; lyrics.moved = true; self.lyricsTick(); }});
 			var ink = !lyrics.timed ? wordsTone(back, 0.9) : i == lyrics.current ? light : over ? wordsTone(back, 0.8) : i < lyrics.current ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" || backdrop == "wings" || backdrop == "burst" || backdrop == "tape" ? 0.78 : darkScene() ? 0.68 : 0.55) : dim;
-			row.parts.forEach(function(part, n) { text(gr, part.trim(), font, ink, r.x + pad, y + n * lh, w + px(8), lh, DT_LEFT, true); });
+			if(karaokeOn && lyrics.timed && i == lyrics.current) { singLine(gr, i, row, font, r.x + pad, y, w + px(8), lh, singColour(brightScene()), ink); if(!singTimer) singTimer = setInterval(sing, 33); }
+			else row.parts.forEach(function(part, n) { text(gr, part.trim(), font, ink, r.x + pad, y + n * lh, w + px(8), lh, DT_LEFT, true); });
 		});
 		if(lyrics.source) text(gr, "Lyrics from " + lyrics.source, fonts.small, dim, r.x + pad, r.y + top + lyricsLayout.height - pos + px(10), w, px(24));
 		scrollbar(gr, lyricsScroll, box, "lyricsArea");
@@ -2885,6 +2940,26 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		}
 		return h;
 	}
+	function drawDjCard(gr, box, x, w, y, now) { // on top of the queue while the DJ plays: what it is up to, and what it says
+		var pad = px(12), size = px(46), words = speech && dj.line, inner = w - 2 * pad, lines = wrapLines(gr, words || now.set.why || "", fonts.small, words ? inner : inner - size - pad).slice(0, words ? 4 : 2), lh = Math.round(fonts.size * 1.5), h = pad + size + (words ? px(8) + lines.length * lh : 0) + px(12) + px(32) + pad;
+		round(gr, x, y, w, h, px(8), dark ? RGB(16, 44, 92) : RGB(214, 230, 252));
+		djCover(gr, x + pad, y + pad, size, !!speech && !fb.IsPaused);
+		var tx = x + 2 * pad + size, tw = w - size - 3 * pad, ink = dark ? GetGrey(255) : GetGrey(16), soft = dark ? RGB(178, 198, 230) : RGB(66, 84, 114);
+		text(gr, now.set.title, fonts.semi, ink, tx, y + pad + (words || !lines.length ? px(2) : 0), tw, px(22));
+		if(words) { text(gr, "Speaking", fonts.small, soft, tx, y + pad + px(22), tw, px(20)); lines.forEach(function(l, i) { text(gr, l.trim(), fonts.small, soft, x + pad, y + pad + size + px(8) + i * lh, inner, lh); }); }
+		else lines.slice(0, 1).forEach(function(l) { text(gr, now.set.why, fonts.small, soft, tx, y + pad + px(22), tw, px(20)); });
+		var by = y + h - pad - px(32), bx = x + pad;
+		[["n-djnext", "Switch it up", djSwitch], ["n-djstop", "Stop", function() { djStop(); }], ["n-djset", "Settings", function() { settingsAt = "dj"; openSettings(); }]].forEach(function(b, i) {
+			var bw = gr.CalcTextWidth(b[1], fonts.small) + px(24);
+			if(bx + bw > x + w - pad + px(4)) return;
+			var over = zone(b[0], bx, by, bw, px(32), box, {click: b[2]});
+			round(gr, bx, by, bw, px(32), px(32), i ? dark ? RGB(over ? 52 : 36, over ? 88 : 70, over ? 150 : 126) : over ? GetGrey(255) : RGB(236, 244, 255) : over ? mixWhite(DJ_RING, 0.2) : DJ_RING);
+			text(gr, b[1], fonts.small, i ? ink : GetGrey(0), bx, by, bw, px(32), DT_CENTER);
+			bx += bw + px(8);
+		});
+		if(speech && !djDance) djDance = setInterval(function() { if(speech && djNow() && self.right && !small.on) repaint(self.right); else { clearInterval(djDance); djDance = 0; repaint(self.right); } }, 90);
+		return y + h + px(14);
+	}
 	function drawQueueRows(gr, r, box, x, w, y) {
 		var head = function(label, action, run) {
 			var lw = action ? gr.CalcTextWidth(action, fonts.small) + px(6) : 0;
@@ -2898,6 +2973,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			rows.forEach(function(row, i) { y += songRow(gr, row, "n-r" + i, x, y, w, box, i === 0 && nowPlaying && row.handle.Compare(nowPlaying.handle)); });
 			return y;
 		}
+		var show = small.on ? null : djNow();
+		if(show) y = drawDjCard(gr, box, x, w, y, show);
 		if(nowPlaying) { head("Now playing"); y += songRow(gr, nowPlaying, "n-now", x, y, w, box, true) + px(14); }
 		var c = comingUp || {queued: [], next: [], note: "", from: ""};
 		if(c.queued.length) {
@@ -2908,11 +2985,20 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(c.next.length || c.note) {
 			head("Next from: " + c.from);
 			if(c.note) { text(gr, c.note, fonts.normal, col.sub, x, y, w, px(30)); y += px(30); }
-			var show = djNow(), starts = {};
-			if(show) dj.sets.forEach(function(q, n) { if(n > show.number) starts[q.from] = q; });
+			var starts = {};
+			if(show) dj.sets.forEach(function(q, n) { if(n > show.number) starts[q.from] = {q: q, n: n}; });
 			c.next.forEach(function(row, i) {
-				var q = show && starts[row.item];
-				if(q) { y += px(8); gr.FillSolidRect(x, y + px(4), px(3), px(16), GREEN); text(gr, q.title, fonts.semi, col.text, x + px(10), y, w - px(10), px(24)); y += px(28); }
+				var set = show && starts[row.item];
+				if(set) {
+					y += px(10);
+					var over = zone("n-set" + set.n, x, y, w - px(34), px(24), box, {tip: "Play this set now", click: function() { djJump(set.q.from); }});
+					gr.FillSolidRect(x, y + px(4), px(3), px(16), GREEN);
+					text(gr, set.q.title, fonts.semi, over ? GREEN : col.text, x + px(10), y, w - px(48), px(24));
+					closeCross(gr, "n-cut" + set.n, x + w - px(26), y - px(2), function() { djRemove(set.n); }, box);
+					if(set.q.why) { text(gr, set.q.why, fonts.small, col.sub, x + px(10), y + px(21), w - px(14), px(20)); y += px(18); }
+					y += px(28);
+				}
+				if(show) { row.djItem = row.item; row.drop = function() { djSync(); dj.sets.forEach(function(q, n) { if(row.item >= q.from && row.item < q.from + q.tracks.length) djRemove(n, row.item - q.from); }); }; }
 				y += songRow(gr, row, "n-n" + i, x, y, w, box);
 			});
 		}
@@ -3378,7 +3464,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 					{name: "Favorites", more: true, run: function() { var r = ratingOf.EvalWithMetadbs(handles(lib.tracks)); podOpen(podSongs("Favorites", lib.tracks.filter(function(t, i) { return Number(r[i]) == 5; }), true)); }}
 				]));
 			}},
-			{name: "DJ", more: true, run: function() { djGo(); podNow(); }},
+			{name: "DJ", more: true, run: function() { openDj(); podNow(); }},
 			{name: "Shuffle Songs", run: function() { if(!lib.tracks.length) return; if(!small.shuffle) window.NotifyOthers("eole_play_switch", "shuffle"); playRows(lib.tracks, Math.floor(Math.random() * lib.tracks.length), "All Songs"); podNow(); }},
 			{name: "Settings", more: true, run: function() { podOpen(podSettings()); }},
 			{name: "Now Playing", more: true, run: podNow}
@@ -3872,7 +3958,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 
 	/* ---------- home ---------- */
-	var homeBase = true, homeParts = null, mixes = null; // homeBase: closing a page leads back here, not to the album list
+	var homeMade = 0, homeBase = true, homeParts = null, mixes = null; // homeBase: closing a page leads back here, not to the album list
 	/* Back and forward through the pages, like in a browser. Every painted page that differs from the last one is a step. */
 	var started = Date.now(); // the start passes by the album list, that is not a step
 	var nav = {back: [], forward: [], here: null, going: false, told: ""};
@@ -3929,7 +4015,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		creating = false;
 		pageBehind = null;
 		homeBase = true;
-		homeParts = null;
+		if(Date.now() - homeMade > 180000) homeParts = null; // made anew now and then, with a large library that takes a moment
 		homePos = 0;
 		cameFrom = null;
 		if(page && page.source.type == "home" && !sheet) { pageScroll.to(0, "page"); window.Repaint(); return; }
@@ -3941,7 +4027,15 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		{name: "Party", text: "Songs to dance to", colour: RGB(186, 58, 142), genre: /dance|disco|funk|house|pop|reggaeton|latin|r&b|hip.?hop|k.?pop/i, calm: /ambient|classical|metal|folk/i, from: 98, to: 134, icon: "star"},
 		{name: "Focus", text: "Little singing, few surprises", colour: RGB(46, 98, 168), genre: /classical|ambient|instrumental|soundtrack|score|piano|lo.?fi|post.?rock|minimal|new age|jazz/i, calm: /metal|punk|\brap|hip.?hop/i, from: 60, to: 115, icon: "ring"},
 		{name: "Chill", text: "Slow down", colour: RGB(38, 132, 128), genre: /chill|lo.?fi|ambient|acoustic|folk|soul|jazz|r&b|downtempo|bossa|singer|indie|trip.?hop|reggae/i, calm: /metal|hardstyle|punk|techno/i, from: 55, to: 104, icon: "moon"},
-		{name: "Road trip", text: "Sing along", colour: RGB(198, 120, 40), genre: /rock|country|\bpop|alternative|americana|blues|indie/i, calm: /ambient|classical|techno/i, from: 90, to: 160, icon: "road"}
+		{name: "Road trip", text: "Sing along", colour: RGB(198, 120, 40), genre: /rock|country|\bpop|alternative|americana|blues|indie/i, calm: /ambient|classical|techno/i, from: 90, to: 160, icon: "road"},
+		{name: "Happy", text: "Songs that lift you up", genre: /\bpop|disco|funk|soul|ska|motown|dance|swing/i, calm: /metal|doom|ambient|classical/i, from: 100, to: 150},
+		{name: "Sad", text: "For a quiet evening alone", genre: /sad|ballad|singer|acoustic|indie|blues|emo|soul|piano|folk/i, calm: /dance|edm|metal|disco|house|techno/i, from: 50, to: 100},
+		{name: "Romance", text: "Slow and close", genre: /r&b|soul|jazz|ballad|love|bossa|bolero|opm|kundiman|soft rock/i, calm: /metal|punk|techno|hardstyle/i, from: 55, to: 112},
+		{name: "Late night", text: "After midnight", genre: /electronic|r&b|trip.?hop|synth|jazz|house|lo.?fi|downtempo|wave/i, calm: /metal|punk|country/i, from: 68, to: 122},
+		{name: "Summer", text: "Sun out, windows down", genre: /reggae|latin|tropical|\bpop|house|ska|surf|dance|afro/i, calm: /metal|classical|ambient|doom/i, from: 92, to: 132},
+		{name: "Morning", text: "An easy start", genre: /acoustic|folk|indie|\bpop|jazz|soul|singer/i, calm: /metal|hardstyle|techno|trap/i, from: 76, to: 122},
+		{name: "Dinner", text: "Something nice in the background", genre: /jazz|bossa|soul|blues|swing|lounge|classical|motown/i, calm: /metal|punk|\brap|techno/i, from: 58, to: 118},
+		{name: "Sleep", text: "Drift off", genre: /ambient|classical|piano|new age|lo.?fi|instrumental|sleep/i, calm: /metal|punk|\brap|dance|rock|house/i, from: 40, to: 86}
 	];
 	function daily(seed) { // the same order all day long, another one tomorrow
 		var d = new Date(), a = (d.getFullYear() * 372 + d.getMonth() * 31 + d.getDate()) * 7919 + seed * 104729;
@@ -3951,8 +4045,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var next = daily(seed), count = {}, out = [];
 		list.map(function(t) { return {t: t, s: score(t), r: next()}; }).filter(function(e) { return e.s > 0; }).sort(function(a, b) { return b.s + b.r * 1.5 - a.s - a.r * 1.5; }).some(function(e) {
 			var artist = e.t.albumArtist;
-			if((count[artist] = (count[artist] || 0) + 1) <= (most || 4)) out.push(e.t);
-			return out.length >= 50;
+			if((count[artist] = (count[artist] || 0) + 1) <= (most || 5)) out.push(e.t);
+			return out.length >= 80;
 		});
 		return out.map(function(t) { return {t: t, r: next()}; }).sort(function(a, b) { return a.r - b.r; }).map(function(e) { return e.t; });
 	}
@@ -4003,11 +4097,12 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		return mixes;
 	}
 	function moodScore(m, t) {
-		var s = m.genre.test(t.genre) ? 2 : 0;
-		if(m.calm.test(t.genre)) s -= 2;
+		var known = m.known || (m.known = {}), s = known[t.genre]; // there are far fewer genres than songs
+		if(s === undefined) s = known[t.genre] = (m.genre.test(t.genre) ? 2 : 0) - (m.calm.test(t.genre) ? 2 : 0);
 		if(t.bpm) s += t.bpm >= m.from && t.bpm <= m.to ? 2 : -2;
 		return s;
 	}
+	function daySort(list, seed) { var next = daily(seed); return list.map(function(e) { return {e: e, r: next()}; }).sort(function(a, b) { return a.r - b.r; }).map(function(o) { return o.e; }); }
 	/* The rows of the home page, all made from the library: {title, over, artist, list, kind} */
 	function getHome() {
 		if(homeParts) return homeParts;
@@ -4022,63 +4117,99 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		// genres, the largest first
 		var genres = {}, names = [];
 		lib.tracks.forEach(function(t) { genresOf(t).forEach(function(g) { var id = plain(g); if(!genres[id]) { genres[id] = {name: g, tracks: []}; names.push(id); } genres[id].tracks.push(t); }); });
-		names = names.filter(function(n) { return genres[n].tracks.length >= 12; }).sort(function(a, b) { return genres[b].tracks.length - genres[a].tracks.length; });
-		var one = function() { return 1; }, coverMix = function(id, name, sub, list, seed) { var r = pick(list, seed, one); return r.length >= 8 ? mixEntry(id, name, sub, r, {art: "cover"}) : null; };
+		names = names.filter(function(n) { return genres[n].tracks.length >= 8; }).sort(function(a, b) { return genres[b].tracks.length - genres[a].tracks.length; });
+		var one = function() { return 1; };
+		// A mix is only put together when it is opened or played, so there can be many of them.
+		var coverMix = function(id, name, sub, pool, seed, more) {
+			if(!pool || pool.length < 8) return null;
+			var got = null, e = mixEntry(id, name, sub, [pool[0]], more || {});
+			e.art = e.art == "icon" ? "cover" : e.art;
+			e.pool = pool;
+			e.count = Math.min(80, pool.length);
+			Object.defineProperty(e, "tracks", {enumerable: true, configurable: true, get: function() { if(!got) { got = pick(pool, seed, one); if(got.length < 8) got = pick(pool, seed, one, 99); } return got; }, set: function(v) { got = v; }});
+			return e;
+		};
+		var yearsOf = function(list, step) { var by = {}; list.forEach(function(t) { var y = yearOf(t); if(y > 1940) { y = Math.floor(y / step) * step; (by[y] = by[y] || []).push(t); } }); return by; };
 		var decades = function(list, prefix, id, seed) {
-			var by = {};
-			list.forEach(function(t) { var y = yearOf(t); if(y > 1940) { y = Math.floor(y / 10) * 10; (by[y] = by[y] || []).push(t); } });
-			return Object.keys(by).sort(function(a, b) { return b - a; }).map(function(y, i) { var short = y < 2000 ? String(y).slice(2) + "s" : y + "s"; return coverMix(id + y, prefix + " " + short, (prefix == "All out" ? "The songs" : prefix) + " of the " + short + " in your library.", by[y], seed + i); }).filter(Boolean);
+			var by = yearsOf(list, 10);
+			return Object.keys(by).sort(function(a, b) { return b - a; }).map(function(y, i) { var short = y < 2000 ? String(y).slice(2) + "s" : y + "s", all = prefix == "All out"; return coverMix(id + y, prefix + " " + short, namesIn(by[y]), by[y], seed + i); }).filter(Boolean);
 		};
-		var taken = {}, tops = [], days = [], moody = made, closeTo = function(tracks) { // songs of others that share a genre with these
-			var own = {};
-			tracks.forEach(function(t) { genresOf(t).forEach(function(g) { own[g] = true; }); });
-			return lib.tracks.filter(function(t) { return t.albumArtist != tracks[0].albumArtist && genresOf(t).some(function(g) { return own[g]; }); });
+		var ago = function(list, months) { return list.filter(function(t) { return t.played && monthsAgo(t) >= months; }); }, never = function(list) { return list.filter(function(t) { return !t.played; }); }, late = function(list, n) { return list.filter(function(t) { return t.added; }).sort(function(a, b) { return a.added > b.added ? -1 : 1; }).slice(0, n); };
+		var near = function(a) { // songs of others that share its genres
+			var own = {}, out = [];
+			a.tracks.forEach(function(t) { genresOf(t).forEach(function(g) { own[plain(g)] = (own[plain(g)] || 0) + 1; }); });
+			Object.keys(own).sort(function(x, y) { return own[y] - own[x]; }).slice(0, 3).forEach(function(g) { if(genres[g]) out = out.concat(genres[g].tracks); });
+			return out.filter(function(t, i) { return t.albumArtist != a.name; });
 		};
-		var stars = known.slice(0, 6).map(function(a, i) {
-			var near = pick(closeTo(a.tracks), 200 + i, one, 3).slice(0, 30), all = pick(near.concat(pick(a.tracks, 210 + i, one, 99).slice(0, 16)), 220 + i, one, 99);
+		var faces = function(list, taken) { taken = taken || {}; list.forEach(function(m) { if(m.type == "mix" && m.art == "cover" && !m.face) m.face = faceOf(m.pool || m.tracks, taken); }); return list; };
+		var paint = function(list, from) { list.forEach(function(m, i) { m.colour = PALETTE[(from + i * 3 + Math.floor(i / 10)) % PALETTE.length]; }); return list; };
+		var taken = {}, tops = [], days = [], moody = made.slice();
+		var stars = known.slice(0, 14).map(function(a, i) {
+			var others = near(a), m = coverMix("star:" + a.name, a.name + " Mix", others.length ? namesIn(others) : "Only " + a.name, a.tracks.concat(pick(others, 200 + i, one, 3).slice(0, 30)), 220 + i, {face: a});
 			taken[a.name] = true;
-			return all.length >= 8 ? mixEntry("star:" + a.name, a.name + " Mix", namesIn(all, a.name), all, {art: "cover", face: a}) : null;
+			return m;
 		}).filter(Boolean);
-		var kinds = names.slice(0, 6).map(function(n, i) { var g = genres[n], m = coverMix("top:" + n, g.name + " Mix", "", g.tracks, 230 + i); if(m) m.sub = namesIn(m.tracks); return m; }).filter(Boolean);
+		var kinds = names.slice(0, 14).map(function(n, i) { return coverMix("top:" + n, genres[n].name + " Mix", namesIn(genres[n].tracks), genres[n].tracks, 230 + i); }).filter(Boolean);
 		while(stars.length || moody.length || kinds.length) [stars, moody, kinds].forEach(function(l) { if(l.length) tops.push(l.shift()); });
 		for(var d = 0; d < 6; d++) {
-			var pool = names[d] ? genres[names[d]].tracks : known[d] ? known[d].tracks.concat(closeTo(known[d].tracks)) : d ? [] : lib.tracks, m = coverMix("daily" + d, "Daily Mix " + (d + 1), "", pool, 40 + d);
-			if(m) { m.daily = days.length + 1; m.name = "Daily Mix " + m.daily; m.sub = namesIn(m.tracks); m.colour = PALETTE[DAILY[days.length]]; days.push(m); }
+			var pool = names[d] ? genres[names[d]].tracks : known[d] ? known[d].tracks.concat(near(known[d])) : d ? [] : lib.tracks, m = coverMix("daily" + d, "Daily Mix " + (days.length + 1), namesIn(pool), pool, 40 + d);
+			if(m) { m.daily = days.length + 1; m.colour = PALETTE[DAILY[days.length]]; days.push(m); }
 		}
-		days.concat(tops).forEach(function(m) { if(!m.face) m.face = faceOf(m.tracks, taken); });
-		tops.forEach(function(m, i) { m.colour = PALETTE[(i * 3 + Math.floor(i / 10)) % PALETTE.length]; });
-		made = days;
-		made.unshift({key: "dj", type: "dj", name: "DJ", sub: "Click to start listening. It never ends.", count: 0});
-		if(asks.on) made.push({key: "ask", type: "ask", name: "AI playlist", sub: "Describe a mood, get songs from your library", count: 0});
-		if(tops.length) rows.push({title: "Your top mixes", list: tops, kind: "mixes"});
-		if(made.length) rows.push({title: "Made for you", list: made, kind: "mixes"});
-		if(asks.made.length) rows.push({title: "Your AI playlists", list: madeEntries(), kind: "mixes"});
-		if(last.length) rows.push({title: "Recents", list: last, kind: "albums"});
-		if(known.length > 2) rows.push({title: "Your top artists", list: known.slice(0, 40).map(thisIs), kind: "artists"});
-		// one artist heard lately, another one every day
-		var fans = known.filter(function(a) { return heard[a.name]; }).slice(0, 5);
-		if(!fans.length) fans = known.slice(0, 5);
-		if(fans.length) {
-			var star = fans[new Date().getDate() % fans.length], own = {}, list = [thisIs(star)], near;
-			star.tracks.forEach(function(t) { genresOf(t).forEach(function(g) { own[plain(g)] = true; }); });
-			near = lib.tracks.filter(function(t) { return t.albumArtist != star.name && genresOf(t).some(function(g) { return own[plain(g)]; }); });
-			var radio = pick(near, 60, one).slice(0, 34).concat(star.tracks.slice(0, 16));
-			if(near.length >= 8) list.push(mixEntry("radio:" + star.name, star.name + " Radio", "With " + artistsIn(near) + ".", pick(radio, 61, one, 99), {art: "radio", label: star.name, artist: star, handle: star.handle}));
+		faces(days, taken); faces(tops, taken); paint(tops, 0);
+		days.unshift({key: "dj", type: "dj", name: "DJ", sub: "Click to start listening. It never ends.", count: 0});
+		if(asks.on) days.push({key: "ask", type: "ask", name: "AI playlist", sub: "Describe a mood, get songs from your library", count: 0});
+		var row = function(title, list, kind, more) { if(!list.length) return; var e = {title: title, list: list, kind: kind}; for(var k in more) e[k] = more[k]; rows.push(e); };
+		row("Your top mixes", tops, "mixes");
+		row("Made for you", days, "mixes");
+		if(asks.made.length) row("Your AI playlists", madeEntries(), "mixes");
+		row("Recents", last, "albums");
+		if(known.length > 2) row("Your top artists", known.slice(0, 60).map(thisIs), "artists");
+		// for the listener, whatever the genre
+		row("Picked for you", paint(faces([
+			coverMix("p:repeat", "On Repeat", "What you play the most lately", recentTracks.slice(0, 80), 300),
+			coverMix("p:never", "Never Played", "Songs that are still waiting for you", never(lib.tracks), 301),
+			coverMix("p:back", "Rewind", "Not heard for three months or longer", ago(lib.tracks, 3), 302),
+			coverMix("p:year", "A Year Ago", "Not heard for a year or longer", ago(lib.tracks, 12), 303),
+			coverMix("p:new", "Fresh Finds", "The latest songs in your library", late(lib.tracks, 120), 304),
+			coverMix("p:short", "Quick Ones", "Songs under three minutes", lib.tracks.filter(function(t) { return t.length > 60 && t.length < 180; }), 305),
+			coverMix("p:long", "Long Rides", "Songs over six minutes", lib.tracks.filter(function(t) { return t.length > 360; }), 306),
+			coverMix("p:any", "Surprise Me", "Anything from your library", lib.tracks, 307)
+		].filter(Boolean)), 5), "mixes");
+		// artists heard lately, others every day
+		var fans = known.filter(function(a) { return heard[a.name]; }).slice(0, 8);
+		if(!fans.length) fans = known.slice(0, 8);
+		var fanRow = function(n) {
+			if(fans.length <= n) return;
+			var star = fans[(new Date().getDate() + n) % fans.length], list = [thisIs(star)], others = {}, close = near(star);
+			if(close.length >= 8) list.push(coverMix("radio:" + star.name, star.name + " Radio", "With " + namesIn(close), close.concat(star.tracks.slice(0, 16)), 61, {art: "radio", label: star.name, artist: star, handle: star.handle}));
 			lib.albums.forEach(function(a) { if(a.sub == star.name) list.push(a); });
-			var others = {};
-			near.forEach(function(t) { others[t.albumArtist] = (others[t.albumArtist] || 0) + 1; });
-			Object.keys(others).sort(function(a, b) { return others[b] - others[a]; }).slice(0, 8).forEach(function(n) { if(byName[n] && byName[n].tracks.length >= 5) list.push(thisIs(byName[n])); });
-			if(list.length > 1) rows.push({title: star.name, over: "For fans of", artist: star, list: list, kind: "artists"});
-		}
-		names.slice(0, 4).forEach(function(n, i) {
-			var g = genres[n], list = [coverMix("g:" + n, g.name + " Mix", "Your " + g.name + " songs, shuffled for today.", g.tracks, 70 + i)].concat(decades(g.tracks, g.name, "g:" + n, 80 + i * 10)).filter(Boolean), count = {};
-			g.tracks.forEach(function(t) { count[t.albumArtist] = (count[t.albumArtist] || 0) + 1; });
-			Object.keys(count).sort(function(a, b) { return count[b] - count[a]; }).slice(0, 8).forEach(function(a) { if(byName[a] && byName[a].tracks.length >= 5) list.push(thisIs(byName[a])); });
-			if(list.length > 1) rows.push({title: g.name, list: list, kind: "mixes"});
+			close.forEach(function(t) { others[t.albumArtist] = (others[t.albumArtist] || 0) + 1; });
+			Object.keys(others).sort(function(a, b) { return others[b] - others[a]; }).slice(0, 20).forEach(function(n) { if(byName[n] && byName[n].tracks.length >= 3) list.push(thisIs(byName[n])); });
+			if(list.length > 1) row(star.name, list, "artists", {over: "For fans of", artist: star});
+		};
+		var stations = known.slice(0, 24).map(function(a, i) { var close = near(a); return close.length >= 8 ? coverMix("radio:" + a.name, a.name + " Radio", "With " + namesIn(close), close.concat(a.tracks.slice(0, 16)), 400 + i, {art: "radio", label: a.name, artist: a, handle: a.handle}) : null; }).filter(Boolean);
+		fanRow(0);
+		row("Popular radio", stations, "mixes");
+		names.slice(0, 12).forEach(function(n, i) {
+			var g = genres[n], t = g.tracks, count = {}, list = [
+				coverMix("g:" + n, g.name + " Mix", namesIn(t), t, 70 + i),
+				coverMix("g:new:" + n, "New " + g.name, "The latest " + g.name + " songs in your library", late(t, 60), 500 + i),
+				coverMix("g:never:" + n, g.name + " Discoveries", g.name + " you have never played", never(t), 520 + i),
+				coverMix("g:back:" + n, g.name + " Rewind", g.name + " you have not heard for a while", ago(t, 3), 540 + i)
+			].concat(decades(t, g.name, "g:" + n, 80 + i * 10)).filter(Boolean);
+			paint(faces(list), i * 2 + 1);
+			t.forEach(function(t) { count[t.albumArtist] = (count[t.albumArtist] || 0) + 1; });
+			Object.keys(count).sort(function(a, b) { return count[b] - count[a]; }).slice(0, 24).forEach(function(a) { if(byName[a] && byName[a].tracks.length >= 3) list.push(thisIs(byName[a])); });
+			if(list.length > 1) row(g.name, list, "mixes");
+			if(i == 2) fanRow(1);
+			if(i == 5) fanRow(2);
 		});
-		var ages = decades(lib.tracks, "All out", "all", 120);
-		if(ages.length) rows.push({title: "Through the years", list: ages, kind: "mixes"});
-		if(newest.length) rows.push({title: "New in your library", list: newest.slice(0, 60), kind: "albums"});
+		var ages = decades(lib.tracks, "All out", "all", 120), single = yearsOf(lib.tracks, 1);
+		row("Through the years", paint(faces(ages.concat(Object.keys(single).sort(function(a, b) { return b - a; }).map(function(y, i) { return coverMix("y:" + y, "Best of " + y, namesIn(single[y]), single[y], 600 + i); }).filter(Boolean))), 6), "mixes");
+		row("New in your library", newest.slice(0, 80), "albums");
+		var heardAlbums = {}; lib.tracks.forEach(function(t) { if(t.played) heardAlbums[albumId(t)] = true; });
+		row("Albums you have not played yet", daySort(lib.albums.filter(function(a) { return !heardAlbums[a.key]; }), 700).slice(0, 80), "albums");
+		homeMade = Date.now();
 		return homeParts = {tiles: [allSongs()].concat(lists.slice(0, 4), last.slice(0, 3), known.slice(0, 3), last.slice(3), newest.filter(function(a) { return !seen[a.key]; })).slice(0, 8), rows: rows};
 	}
 	function artistsIn(list) {
@@ -4182,7 +4313,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		else { text(gr, e.name, fonts.semi, col.text, cx, cy + size + px(8), size, th); text(gr, e.sub, fonts.normal, col.sub, cx, cy + size + px(8) + th, size, th); }
 		if(h) { var b = px(40), bx = cx + size - b - px(6), by = cy + size - b - px(6); zone("c-play-" + id, bx, by, b, b, box, {tip: "Play " + e.name, click: function() { playEntry(e); }}); playBall(gr, bx, by, b); }
 	}
-	var homeTab = "all";
+	var homeTab = "all", rowAt = {};
 	function drawHome(gr, p, x, y, w, box, pos) {
 		var home = getHome(), top = y, wide = Math.min(w, px(1240));
 		x += Math.round((w - wide) / 2); // in the middle of very wide windows
@@ -4231,7 +4362,19 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 				if(r.artist) { artistCover(gr, r.artist.name, r.artist.key, r.artist.handle, x, y, px(48), true); hx += px(60); text(gr, r.over, fonts.normal, col.sub, hx, y - px(1), w - px(160), px(20)); }
 				text(gr, r.title, fonts.title, col.text, hx, r.over ? y + px(17) : y, w - (hx - x) - aw - px(10), px(34));
 				if(r.list.length > g.n) text(gr, all, fonts.chip, zone("h-all" + i, x + w - aw, y + px(r.over ? 20 : 4), aw, px(28), box, {click: open}) ? col.text : col.sub, x + w - aw, y + px(r.over ? 20 : 4), aw, px(28), DT_RIGHT);
-				r.list.slice(0, g.n).forEach(function(e, n) { drawCard(gr, e, x + n * (g.size + g.gap), y + headH, g.size, box, i); });
+				if(r.list.length > g.n) {
+					var at = Math.max(0, Math.min(r.list.length - g.n, rowAt[r.title] || 0)), ay = y + px(r.over ? 20 : 4), rx = x + w - aw - px(14);
+					[[1, at < r.list.length - g.n], [-1, at > 0]].forEach(function(b) {
+						rx -= px(30);
+						var over = b[1] && zone("h-leaf" + i + b[0], rx, ay - px(1), px(28), px(28), box, {tip: b[0] > 0 ? "More" : "Back", click: function() { rowAt[r.title] = Math.max(0, Math.min(r.list.length - g.n, at + b[0] * g.n)); repaint(self.page); }}), mx = rx + px(14) - b[0] * px(2), my = ay + px(13), c = px(5) * b[0];
+						round(gr, rx, ay - px(1), px(28), px(28), px(28), over ? col.line : col.chip);
+						gr.SetSmoothingMode(2);
+						gr.DrawLine(mx, my - px(5), mx + c, my, 1.6 * px(1), b[1] ? col.text : col.sub); gr.DrawLine(mx + c, my, mx, my + px(5), 1.6 * px(1), b[1] ? col.text : col.sub);
+						gr.SetSmoothingMode(0);
+						rx -= px(4);
+					});
+				} else var at = 0;
+				r.list.slice(at, at + g.n).forEach(function(e, n) { drawCard(gr, e, x + n * (g.size + g.gap), y + headH, g.size, box, i); });
 			}
 			y += full;
 		});
@@ -4313,6 +4456,54 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		plman.RemovePlaylistSelection(index, false);
 		djSave();
 	}
+	/* Before every song a sentence or two about it. Where a set begins, its introduction takes that place. */
+	var djEvery = window.GetProperty("DJ talks before every song", true), djSaid = [];
+	function djName(v) { return String(v).replace(/\s*[\(\[].*$/, "").replace(/&/g, "and") || String(v); }
+	function djLink(prev, t) {
+		var ago = monthsAgo(t), year = yearOf(t), from = genresOf(t)[0], same = prev.albumArtist == t.albumArtist, v = {title: djName(t.title), artist: djName(t.artist), before: djName(prev.title), other: djName(prev.artist), album: djName(t.album), year: year, genre: from};
+		var some = same ? ["Staying with {artist}. This is {title}.", "One more from {artist}. {title}.", "And because it's so good, more {artist}. {title}."]
+			: ["That was {before}. Next, {title} by {artist}.", "Here comes {artist}, with {title}.", "From {other} to {artist}. This is {title}.", "Next up, {title}, by {artist}.", "{other} there. And now, {artist}. {title}.", "Let's keep it going with {artist}. {title}.", "You're listening to your own library. This is {title}, from {artist}.", "All right, {artist} is next. {title}."];
+		if(!same && from) some.push("A little {genre} now. {artist}, with {title}.");
+		if(!same && t.album && plain(t.album) != plain(t.title)) some.push("From the album {album}, here is {title}, by {artist}.");
+		if(year && year < new Date().getFullYear() - 12) some.push("Let's go back to {year}. {title}, by {artist}.", "This one came out in {year}. {artist}, {title}.");
+		if(ago >= 3) some.push("You haven't played this one for " + (ago >= 24 ? "about " + Math.round(ago / 12) + " years" : ago >= 12 ? "more than a year" : ago + " months") + ". {title}, by {artist}.");
+		if(t.played === "") some.push("I don't think you've ever played this one. {title}, by {artist}.");
+		var fresh = some.filter(function(l) { return djSaid.indexOf(l) < 0; }), line = any(fresh.length ? fresh : some);
+		djSaid.push(line);
+		if(djSaid.length > 9) djSaid.shift();
+		return any(["", "", "", "Okay. "]) + line.replace(/\{(\w+)\}/g, function(m, k) { return v[k]; });
+	}
+	function djWords(item) { // what is said before the song at this place: {line, and once it is spoken by a natural voice file, rate}
+		var q = null;
+		dj.sets.forEach(function(p) { if(item >= p.from && item < p.from + p.tracks.length) q = p; });
+		if(!q || !djTalk) return null;
+		if(item == q.from) return q;
+		if(!djEvery) return null;
+		var t = q.tracks[item - q.from], prev = q.tracks[item - q.from - 1], key = songKey(prev) + "|" + songKey(t);
+		q.links = q.links || {};
+		return q.links[key] || (q.links[key] = {line: djLink(prev, t)});
+	}
+	/* The talk belongs to the change of songs: it begins over the last seconds of one and ends over the first ones of the next. When that is
+	   not possible, because the listener pressed Next for example, it comes at the beginning of the new song. */
+	var djClock = 0;
+	function djTick() {
+		var now = djNow();
+		if(!dj.on) { clearInterval(djClock); djClock = 0; return; }
+		if(!now || fb.IsPaused || speech || !djTalk || plman.PlaybackOrder != 0 || fb.StopAfterCurrent || sleepSong || !(fb.PlaybackLength > 25)) return;
+		var left = fb.PlaybackLength - fb.PlaybackTime, words = left < 20 ? djWords(now.item + 1) : null;
+		if(!words || !words.line || words.said || natural() && !words.file || plman.GetPlaybackQueueContents().length) return;
+		var time = words.line.length / 14;
+		if(words.file) try { time = (utils.GetFileSize(VOICE_DIR + words.file) - 44) / 2 / words.rate; } catch(e) {}
+		if(left > time * 0.55 + 1.2 + (mix.style ? mix.seconds : 0)) return;
+		dj.lead = words;
+		djSpeak(words, 10);
+	}
+	function djAhead(item) { // the voice for the next song is made while this one plays
+		var now = djNow(), words = now && now.item == item ? djWords(item + 1) : null;
+		if(!words || !words.line || words.said) return;
+		if(words.tracks) djReady(words); else if(natural() && !words.file && !words.busy) djPrepare(words);
+	}
+	this.sought = function() { if(speech && dj.on) hush(); }; // who moves through the song wants to hear it
 	function djDrop(from) { // takes the sets from this one on away again
 		var q = dj.sets[from], rows = [];
 		if(q) for(var i = q.from; i < plman.PlaylistItemCount(djIndex()); i++) rows.push(i);
@@ -4365,7 +4556,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		q.ready = true;
 		if(djClaude && djTalk && asks.key && asks.on && q.tracks.length) djAsk(q, q.first); else if(q.line) djPrepare(q);
 	}
-	function djShow() { refreshComing(); if(small.on) return; if(page && page.source.type == "dj") window.Repaint(); else repaint(self.drawer); }
+	function djShow() { refreshComing(); if(!small.on) repaintAll(); }
 	function djRemove(number, song) { // one song, or without it the whole set
 		var now = djNow(), q = dj.sets[number], rows = [];
 		if(!q || now && (number < now.number || number == now.number && (song === undefined || q.from + song <= now.item))) return;
@@ -4374,25 +4565,16 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		djShow();
 		djFill();
 	}
-	function djJump(item) { var index = djIndex(); if(index < 0) return; hush(); dj.last = null; plman.ActivePlaylist = index; plman.ExecutePlaylistDefaultAction(index, item); }
-	function djHeard(now) { // was the last song skipped?
+	function djJump(item) { var index = djIndex(); if(index < 0) return; hush(); dj.last = dj.lead = null; plman.ActivePlaylist = index; plman.ExecutePlaylistDefaultAction(index, item); }
+	function djHeard(now) { // learns from what is skipped: sets made later get shorter and of another kind. What waits already stays as it is shown.
 		var last = dj.last;
 		dj.last = {item: now.item, set: now.set, began: Date.now(), length: fb.PlaybackLength, away: 0};
-		if(!last || now.item != last.item + 1) return false;
+		if(!last || now.item != last.item + 1) return;
 		var part = (Date.now() - last.began - last.away) / 1000 / Math.max(30, last.length);
-		if(part > 0.5) { dj.skips = 0; if(now.set !== last.set && !last.set.skipped) dj.taste = Math.min(3, (dj.taste || 0) + 1); return false; }
+		if(part > 0.5) { dj.skips = 0; if(now.set !== last.set && !last.set.skipped) dj.taste = Math.min(3, (dj.taste || 0) + 1); return; }
 		dj.skips = (dj.skips || 0) + 1;
 		last.set.skipped = (last.set.skipped || 0) + 1;
-		if(dj.skips == 2) { // get something different ready
-			dj.taste = Math.max(-2, (dj.taste || 0) - 1);
-			dj.avoid = now.set.id.split(":")[0];
-			djDrop(now.number + 1);
-			dj.remark = any(["Okay, not your thing today. ", "I can take a hint. ", "Let's try something else. "]);
-			djAdd();
-			dj.avoid = "";
-			if(dj.sets[now.number + 1]) djReady(dj.sets[now.number + 1]);
-		}
-		return dj.skips >= 3 && now.item != now.set.from;
+		if(dj.skips % 3 == 0) { dj.taste = Math.max(-2, (dj.taste || 0) - 1); dj.avoid = last.set.id.split(":")[0]; }
 	}
 	function djAdd() { // one more set at the end of the list
 		var index = djIndex(), first = !dj.sets.length, themes = djThemes(), fresh = themes.filter(function(s) { return dj.themes.slice(-4).indexOf(s.id) < 0; });
@@ -4410,8 +4592,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		set.tracks.forEach(function(t) { dj.used[songKey(t)] = true; });
 		set.first = first;
 		set.from = plman.PlaylistItemCount(index);
-		set.line = (dj.remark || "") + djWrite(set, first && !dj.remark);
-		dj.remark = "";
+		set.line = djWrite(set, first);
+		dj.avoid = "";
 		dj.sets.push(set);
 		plman.InsertPlaylistItems(index, set.from, handles(set.tracks));
 		if(first) djReady(set);
@@ -4432,11 +4614,6 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		plman.ActivePlaylist = index;
 		plman.ExecutePlaylistDefaultAction(index, 0);
 		window.Repaint();
-	}
-	function djGo() { // a click on the DJ is enough
-		smallTip(null);
-		if(djNow()) { if(fb.IsPaused) fb.Pause(); return; }
-		if(Date.now() - (dj.starting || 0) > 2500) djStart();
 	}
 	function djNow() { // the set that is playing
 		if(!dj.on || !fb.IsPlaying) return null;
@@ -4460,9 +4637,14 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		djSync();
 		var now = djNow();
 		if(!now) return;
-		if(djHeard(now) && dj.sets[now.number + 1]) { dj.skips = 0; djJump(dj.sets[now.number + 1].from); return; }
-		if(now.item == now.set.from && now.set.line) { dj.line = now.set.line; if(djTalk) djSpeak(now.set); }
-		else if(dj.talking) hush();
+		djHeard(now);
+		var words = djWords(now.item);
+		if(words && speech && (words === dj.lead || words === dj.saying && Date.now() - dj.saidAt < 5000)) {} // it began over the end of the last song and goes on, or the same start was reported twice
+		else if(words && words.line && !words.said) djSpeak(words);
+		else if(speech) hush();
+		dj.lead = null;
+		if(!djClock) djClock = setInterval(djTick, 300);
+		setTimeout(function() { djAhead(now.item); }, 4000);
 		dj.tail = now.item >= plman.PlaylistItemCount(djIndex()) - 1;
 		djFill();
 		djShow();
@@ -4502,6 +4684,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function say(words, wait) {
 		hush();
 		speech = {words: words, at: 0, held: false};
+		djFace();
 		if(fb.IsPaused) { speech.held = true; return; }
 		sayTimer = setTimeout(function() {
 			try {
@@ -4541,8 +4724,10 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			if(n >= steps) { clearInterval(d.timer); if(done) done(); }
 		}, 45);
 	}
+	function djFace() { if(dj.on && self.right && !small.on) repaint(self.right); } // its card tells what it says
 	function hush() {
 		clearTimeout(sayTimer);
+		if(speech) setTimeout(djFace, 0);
 		speech = null;
 		if(filePlaying) { filePlaying = false; companion("Eole voice stop"); }
 		if(speaker) { try { speaker.Resume(); speaker.Speak("", 3); } catch(e) {} speaker = null; } // empties what is still to be said
@@ -4561,7 +4746,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			if(Number(status) == 200) try { // otherwise the own words stay
 				var reply = JSON.parse(answer);
 				var words = reply.stop_reason != "end_turn" ? "" : String(JSON.parse(reply.content.filter(function(b) { return b.type == "text"; }).pop().text).words || "").replace(/\s+/g, " ").trim();
-				if(words.length > 10 && words.length < 500) { set.line = words; set.byClaude = true; if(page && page.source.type == "dj") window.Repaint(); }
+				if(words.length > 10 && words.length < 500) { set.line = words; set.byClaude = true; }
 			} catch(e) {}
 			djPrepare(set);
 		}); } catch(e) { djPrepare(set); }
@@ -4601,7 +4786,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 				drop(VOICE_DIR + out);
 			}
 			done(good);
-			if(page && page.source.type == "dj") window.Repaint();
+			if(page && page.source.type == "settings") window.Repaint();
 		};
 		try {
 			utils.WriteTextFile(head, "xi-api-key: " + el.key + "\nContent-Type: application/json\n", false);
@@ -4661,7 +4846,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			voiceJob = pack.name + ": downloading" + of(n);
 			window.Repaint();
 			// curl is part of Windows 10 and 11, writes straight to the disk and tries again when the connection drops
-			var whole = f === voiceEngine ? 23 : pack.size, seen = setInterval(function() { try { var share = Math.min(99, Math.floor(utils.GetFileSize(path) / whole / 10000)); voiceJob = pack.name + ": downloading" + of(n) + ", " + share + "%"; if(page && page.source.type == "dj") window.Repaint(); } catch(e) {} }, 1000);
+			var whole = f === voiceEngine ? 23 : pack.size, seen = setInterval(function() { try { var share = Math.min(99, Math.floor(utils.GetFileSize(path) / whole / 10000)); voiceJob = pack.name + ": downloading" + of(n) + ", " + share + "%"; if(page && page.source.type == "settings") window.Repaint(); } catch(e) {} }, 1000);
 			try {
 				runHidden("curl.exe", ["--fail", "--location", "--silent", "--show-error", "--retry", "3", "--connect-timeout", "20", "--output", f[1], f[0]], VOICE_DIR, 0, function(ok, why) {
 					clearInterval(seen);
@@ -4691,27 +4876,49 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			});
 		} catch(e) { console.log("Eole DJ voice: " + e); done(false); }
 	}
-	var djFile = 0;
-	function djPrepare(set) { // ahead of time, a set waits for several songs anyway
-		var voice = djTalk && natural();
-		if(!voice) return;
-		var words = set.line, file = "set" + (djFile = (djFile + 1) % 6) + ".wav";
+	var djFile = 0, djLinkFile = 0;
+	// Voices are made one after the other, together they only slow each other down. What is waited for goes first.
+	var djJobs = [], djJob = null;
+	function djPrepare(set) {
+		if(!djTalk || !natural()) return;
 		set.file = ""; set.busy = true;
+		djJobs = djJobs.filter(function(j) { return j !== set; });
+		if(set.waiting) djJobs.unshift(set); else djJobs.push(set);
+		djNextJob();
+	}
+	function djNextJob() {
+		if(djJob && Date.now() - djJob.began < 95000) return;
+		var now = djNow(), voice = natural(), set = null;
+		while(!set && djJobs.length) { set = djJobs.shift(); if(set.said && !set.waiting) { set.busy = false; set = null; } } // that song has begun already
+		if(!set || !voice) { djJob = null; return; }
+		var words = set.line, job = djJob = {began: Date.now()}, file = "set" + (set.tracks ? djFile = (djFile + 1) % 3 : 3 + (djLinkFile = (djLinkFile + 1) % 3)) + ".wav"; // introductions wait longer, so they have files of their own
 		speakToFile(words, voice, file, function(ok, rate) {
 			set.busy = false;
 			if(ok && words == set.line) { set.file = file; set.rate = rate; }
 			var now = djNow();
-			if(set.waiting && now && now.set === set && now.item == set.from && (fb.PlaybackTime < 30 || fb.IsPaused)) { set.waiting = false; if(set.file) playFile(set.file, 10, set.rate); else say(set.line, 10); }
+			if(set.waiting && now && djWords(now.item) === set && (fb.PlaybackTime < (set.first ? 40 : 15) || fb.IsPaused)) { dj.saying = set; dj.saidAt = Date.now(); if(set.file) playFile(set.file, 10, set.rate); else say(set.line, 10); }
+			set.waiting = false;
+			if(djJob === job) djJob = null;
+			djNextJob();
 		});
 	}
-	function djSpeak(set) {
-		if(!natural()) { say(set.line, 1100); return; }
-		if(set.file) playFile(set.file, 900, set.rate); else if(set.busy) set.waiting = true; else say(set.line, 1100);
+	function djSpeak(set, wait) {
+		hush();
+		dj.line = set.line;
+		dj.saying = set; dj.saidAt = Date.now();
+		set.said = true; // once only, not again when the listener goes back
+		if(!natural()) { say(set.line, wait || 1100); return; }
+		if(set.file) { playFile(set.file, wait || 900, set.rate); return; }
+		set.waiting = true;
+		if(djJobs.indexOf(set) > 0) { djJobs.splice(djJobs.indexOf(set), 1); djJobs.unshift(set); }
+		var at = (djNow() || {}).item;
+		if(!set.busy) setTimeout(function() { var now = djNow(); if(now && now.item == at && !set.busy && !set.file) djPrepare(set); }, 700); // not for songs that are skipped at once
 	}
 	function playFile(file, wait, rate, from) {
 		hush();
 		from = from || 0;
 		speech = {file: file, rate: rate, at: from, began: 0, held: false};
+		djFace();
 		if(fb.IsPaused) { speech.held = true; return; }
 		sayTimer = setTimeout(function() {
 			var seconds = 0;
@@ -4727,7 +4934,14 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		}, wait);
 	}
 	var filePlaying = false;
-	function openDj() { if(el.key && !elAsked) elLoad(); djGo(); show({source: {key: "dj", type: "dj", name: "DJ"}, query: "", tracks: [], artists: [], albums: [], sort: "", descending: false, picked: -1}); }
+	function openDj() { // a click on the DJ: it starts, goes on after a pause, or moves on to the next set
+		if(Date.now() - (dj.clicked || 0) < 900) return; // the second half of a double click
+		if(el.key && !elAsked) elLoad();
+		smallTip(null);
+		if(!djNow()) djStart(); else if(fb.IsPaused) fb.Pause(); else djSwitch();
+		dj.clicked = Date.now();
+		if(!small.on && !full && !narrow() && rightView != "queue") setTimeout(function() { if(djNow()) showRight("queue"); }, 500); // where one sees what comes
+	}
 	/* The picture of the DJ: a ring of light on blue, which turns while the DJ plays. A little bar below shows that it is on. */
 	var DJ_BLUE = RGB(17, 88, 204), DJ_RING = RGB(30, 215, 96);
 	function djCover(gr, x, y, size, live) {
@@ -4750,7 +4964,12 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function djSettings(gr, x, y, w, box) { // a part of the page Settings; returns where it ends
 		var row = function(key, name, note, draw) { text(gr, name, fonts.semi, col.text, x, y, w - px(270), px(22)); var nl = wrapLines(gr, note, fonts.normal, w - px(270)).slice(0, 3); nl.forEach(function(l, i) { text(gr, l.trim(), fonts.normal, col.sub, x, y + px(22) + i * px(20), w - px(260), px(20)); }); draw(y + px(6)); y += px(36) + nl.length * px(20); };
 		var turn = function(key, on, run) { return function(yy) { zone(key, x + w - px(52), yy - px(4), px(52), px(32), box, {click: run}); toggle(gr, x + w - px(44), yy, px(44), px(24), on); }; };
-		row("talk", "Talk between sets", "The music gets quieter while the voice speaks.", turn("p-djtalk", djTalk, function() { djTalk = !djTalk; window.SetProperty("DJ talks", djTalk); if(!djTalk) hush(); window.Repaint(); }));
+		row("talk", "When it talks", !djTalk ? "Only music, no voice." : djEvery ? "While one song goes over into the next. The music gets quieter meanwhile." + ((natural() || {}).el ? " ElevenLabs charges about 70 credits for every song." : "") : "Only where a new set begins.", function(yy) {
+			var set = function(talk, every) { return function() { djTalk = talk; djEvery = every; window.SetProperty("DJ talks", talk); window.SetProperty("DJ talks before every song", every); if(!talk) hush(); window.Repaint(); }; };
+			var fw = px(230), fx = x + w - fw, on = zone("p-djtalk", fx, yy, fw, px(34), box, {click: function() { openMenu([{label: "Before every song", mark: djTalk && djEvery, run: set(true, true)}, {label: "Between sets", mark: djTalk && !djEvery, run: set(true, false)}, {label: "Never", mark: !djTalk, run: set(false, djEvery)}], fx, yy + px(38)); }});
+			round(gr, fx, yy, fw, px(34), px(5), on ? col.line : col.chip);
+			text(gr, !djTalk ? "Never" : djEvery ? "Before every song" : "Between sets", fonts.normal, col.text, fx + px(12), yy, fw - px(24), px(34));
+		});
 		row("length", "Length of a set", ["", "Two to four songs.", "Three to nine songs, depending on the theme and on what you skip.", "Seven to fourteen songs."][djLength], function(yy) {
 			var names = ["", "Short", "Changing", "Long"], fw = px(230), fx = x + w - fw, on = zone("p-djlength", fx, yy, fw, px(34), box, {click: function() { openMenu([1, 2, 3].map(function(n) { return {label: names[n], mark: djLength == n, run: function() { djLength = n; window.SetProperty("DJ set length", n); var now = djNow(); if(now && dj.sets[now.number + 1]) { djDrop(now.number + 1); djFill(10); } window.Repaint(); }}; }), fx, yy + px(38)); }});
 			round(gr, fx, yy, fw, px(34), px(5), on ? col.line : col.chip);
@@ -4783,53 +5002,6 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		}
 		return y;
 	}
-	function drawDj(gr, p, x, y, w, box, pos) {
-		var top = y, wide = Math.min(w, px(860)), now = djNow(), live = !!now, white = GetGrey(255);
-		headTint(gr, p.x, p.y - pos, p.w, px(300), dark ? RGB(18, 62, 128) : RGB(196, 222, 250));
-		roundClose(gr, "p-close", {x: p.x, y: y - px(16), w: p.w, h: p.h}, self.closePage);
-		x += Math.round((w - wide) / 2); w = wide;
-		y += px(16);
-		var d = px(116);
-		djCover(gr, x, y, d, live && !fb.IsPaused);
-		text(gr, live ? now.set.title : "Your DJ", fonts.sing, col.text, x + d + px(24), y + px(4), w - d - px(70), px(44));
-		var say1 = live ? dj.line || now.set.line : "Sets from your own library, one after the other, with a few words in between.", lines = wrapLines(gr, say1, fonts.normal, w - d - px(30)).slice(0, 4);
-		lines.forEach(function(l, i) { text(gr, l.trim(), fonts.normal, col.sub, x + d + px(24), y + px(50) + i * px(21), w - d - px(20), px(21)); });
-		y += d + px(26);
-		var bx = x, button = function(key, label, run, strong) { var bw = gr.CalcTextWidth(label, fonts.chip) + px(38), on = zone(key, bx, y, bw, px(38), box, {click: run}); round(gr, bx, y, bw, px(38), px(38), strong ? on ? mixWhite(GREEN, 0.15) : GREEN : on ? col.line : col.chip); text(gr, label, fonts.chip, strong ? GetGrey(0) : col.text, bx, y, bw, px(38), DT_CENTER); bx += bw + px(10); };
-		if(live) { button("p-djnext", "Switch it up", djSwitch, true); button("p-djstop", "Stop", function() { djStop(); }); } else button("p-djgo", "Start", djStart, true);
-		button("p-djset", "Settings", function() { settingsAt = "dj"; openSettings(); });
-		y += px(66);
-		if(!live) text(gr, "Click Start and it runs by itself: new sets are added all the time, it never ends.", fonts.normal, col.sub, x, y, w, px(26));
-		if(live) dj.sets.slice(now.number).forEach(function(q, k) {
-			var n = now.number + k, from = k ? 0 : now.item - q.from, left = q.tracks.slice(from), time = 0, headY = y + px(k == 1 ? 34 : 0), hx = x + w;
-			left.forEach(function(t) { time += t.length || 0; });
-			if(k == 1) text(gr, "Up next", fonts.semi, col.sub, x, y, w, px(26));
-			if(k) {
-				var s = px(30), cut = zone("p-djcut" + n, hx - s, headY + px(8), s, s, box, {tip: "Leave this set out", click: function() { djRemove(n); }}), go = zone("p-djto" + n, hx - 2 * s - px(8), headY + px(8), s, s, box, {tip: "Play this set now", click: function() { djJump(q.from); }}), m = hx - s / 2, c = headY + px(8) + s / 2, d5 = px(5);
-				round(gr, hx - s, headY + px(8), s, s, s, cut ? col.line : col.chip);
-				gr.SetSmoothingMode(2);
-				gr.DrawLine(m - d5, c - d5, m + d5, c + d5, 1.4 * px(1), col.text); gr.DrawLine(m - d5, c + d5, m + d5, c - d5, 1.4 * px(1), col.text);
-				gr.SetSmoothingMode(0);
-				playBall(gr, hx - 2 * s - px(8), headY + px(8), s);
-				hx -= 2 * s + px(24);
-			}
-			text(gr, q.title, fonts.head, k ? col.text : GREEN, x, headY, hx - x, px(28));
-			text(gr, [q.why, left.length + (left.length == 1 ? " song" : " songs") + (k ? "" : " left"), Math.max(1, Math.round(time / 60)) + " min"].filter(Boolean).join(" \u2022 "), fonts.normal, col.sub, x, headY + px(26), hx - x, px(22));
-			y = headY + px(56);
-			left.forEach(function(t, i) {
-				var song = from + i, row = q.rows && q.rows[song] && q.rows[song].handle === t.handle ? q.rows[song] : ((q.rows = q.rows || [])[song] = Object.assign({}, t));
-				row.djItem = q.from + song;
-				row.drop = !k && !i ? null : function() { djRemove(n, song); };
-				y += songRow(gr, row, "p-dj" + n + "-" + song, x, y, w, box, !k && !i);
-			});
-			y += px(26);
-		});
-		if(live && dj.sets.length - now.number - 1 < DJ_AHEAD) { text(gr, "Looking for more\u2026", fonts.normal, col.sub, x, y, w, px(26)); y += px(40); }
-		else if(live) { text(gr, "More sets follow by themselves.", fonts.normal, col.sub, x, y, w, px(26)); y += px(40); }
-		pageScroll.limit(y - top + px(24) - p.h);
-		scrollbar(gr, pageScroll, box, "page");
-		if(live && !fb.IsPaused && !djDance) djDance = setInterval(function() { if(page && page.source.type == "dj" && djNow() && !fb.IsPaused && !small.on) repaint({x: self.page.x, y: self.page.y, w: self.page.w, h: px(170)}); else { clearInterval(djDance); djDance = 0; } }, 60);
-	}
 	function pickVoice(name) {
 		djVoice = name;
 		window.SetProperty("DJ voice", name);
@@ -4837,7 +5009,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var hello = "Hello. This is how I sound when I introduce your music.", voice = natural();
 		if(voice) speakToFile(hello, voice, "set9.wav", function(ok, rate) { if(ok && !(voice.el && elError) && (natural() || {}).id == voice.id) playFile("set9.wav", 10, rate); });
 		else say(hello, 10);
-		dj.sets.forEach(function(s) { if(s.ready && dj.on && (!djNow() || dj.sets.indexOf(s) > djNow().number)) djPrepare(s); });
+		dj.sets.forEach(function(s) { if(s.links) for(var k in s.links) s.links[k].file = ""; if(s.ready && dj.on && (!djNow() || dj.sets.indexOf(s) > djNow().number)) djPrepare(s); });
 	}
 	/* ---------- library tools: split albums, song info, MP3 copies ---------- */
 	var tools = {tab: "fix", text: "", active: false, chip: "all", ticks: {}, given: null, picks: {}, off: {}, said: "", wrote: 0, changed: function() { tools.list = null; pageScroll.jump(0); repaint(self.page); }};
@@ -6483,7 +6655,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 33, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 34, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
