@@ -6275,7 +6275,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 29, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 30, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
@@ -6290,15 +6290,15 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		news.found = null;
 		try { var folder = downloadsFolder(); if(folder) utils.Glob(folder + "\\eole-new-look-*.zip").forEach(function(p) { if(better(versionOf(p))) news.found = {version: versionOf(p), path: p, from: "your Downloads folder"}; }); } catch(e) {}
 		if(near) { if(news.found) window.Repaint(); return; }
-		var done = function(trouble) { news.busy = ""; news.said = trouble || (news.found ? "" : "This is the newest version."); if(!asked && trouble) news.said = ""; window.SetProperty("UPDATE looked", String(Date.now())); window.Repaint(); };
+		var done = function(trouble) { news.busy = ""; news.said = trouble || (news.found ? "" : "You have the newest version, " + VERSION + "."); if(!asked && trouble) news.said = ""; window.SetProperty("UPDATE looked", String(Date.now())); window.Repaint(); };
 		if(!news.repo) { done(""); return; }
 		news.busy = "Looking for updates";
 		window.Repaint();
 		utils.CreateFolder(fb.ProfilePath + "wsh-data");
 		utils.CreateFolder(UPDATE_DIR);
 		try {
-			var read = function(file, url, then) { runHidden("curl.exe", ["--silent", "--show-error", "--location", "--connect-timeout", "15", "--max-time", "40", "--output", file, "--write-out", "%{http_code}", url], UPDATE_DIR, 60000, function(ok, code) { then(ok ? (/(\d{3})\s*$/.exec(code) || [])[1] : ""); }); }, place = GITHUB_RAW + news.repo + "/new-look/updates/";
-			read("latest.json", place + "latest.json", function(code) { // a small file that names the newest version and its zip
+			var read = function(file, url, then, more) { runHidden("curl.exe", (more || []).concat(["--silent", "--show-error", "--location", "--connect-timeout", "15", "--max-time", "40", "--output", file, "--write-out", "%{http_code}", url]), UPDATE_DIR, 60000, function(ok, code) { then(ok ? (/(\d{3})\s*$/.exec(code) || [])[1] : ""); }); }, place = GITHUB_RAW + news.repo + "/new-look/updates/";
+			var answer = function(code) { // a small file that names the newest version and its zip
 				if(code == "404") { read("release.json", GITHUB + "repos/" + news.repo + "/releases/latest", releases); return; }
 				if(code != "200") { done(code ? "GitHub did not answer as expected." : "GitHub could not be reached."); return; }
 				try {
@@ -6307,7 +6307,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 					if(better(n)) news.found = {version: n, url: place + l.file, size: Number(l.size) || 0, sum: l.sha256, from: "github.com/" + news.repo};
 					done("");
 				} catch(e) { done("The answer of GitHub could not be read."); }
-			});
+			}, plainRead = function() { read("latest.json", place + "latest.json", answer); };
 			var releases = function(code) {
 				if(code != "200") { done(code == "404" ? "There are no updates at github.com/" + news.repo + "." : code ? "GitHub did not answer as expected." : "GitHub could not be reached."); return; }
 				try {
@@ -6318,6 +6318,9 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 					done("");
 				} catch(e) { done("The answer of GitHub could not be read."); }
 			};
+			// The plain address can be five minutes behind, so a click asks the interface of GitHub. That one allows 60 questions an hour, the plain one is there when it refuses.
+			if(asked) read("latest.json", GITHUB + "repos/" + news.repo + "/contents/updates/latest.json?ref=new-look", function(code) { if(code == "200") answer(code); else plainRead(); }, ["--header", "Accept:application/vnd.github.raw"]);
+			else plainRead();
 		} catch(e) { done("The search could not start."); }
 	}
 	var GITHUB = "https://api.github.com/", GITHUB_RAW = "https://raw.githubusercontent.com/", GITHUB_FILES = "https://github.com/";
