@@ -6060,7 +6060,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 23, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 24, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}

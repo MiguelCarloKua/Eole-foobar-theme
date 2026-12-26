@@ -124,13 +124,13 @@ EXPORT(card) void card(const u32* tex, int tw, int th, float cx, float cy, float
 		float X = minf(e1, maxf(e0, x + 0.5f)) - cx, u = (f * px - X * (f + pz)) / (X * sn - f * cs), near = f / (f + pz + u * sn), X2 = X + 1, u2 = (f * px - X2 * (f + pz)) / (X2 * sn - f * cs);
 		float t = unit(u / w + 0.5f), step = (u2 - u) / w * tw; if (step < 0) step = -step;
 		const u32* m = tex; int mw = tw; if (step > 1.4f) { m += mw * th; mw /= 2; if (step > 2.8f) { m += mw * th; mw /= 2; } }
-		float at = maxf(0, minf(mw - 1.001f, t * mw - 0.5f)); int c0 = (int)at; int kx = (int)((at - c0) * 256); const u32 *p = m + c0 * th, *q = mw > 1 ? p + th : p;
+		float at = maxf(0, minf(mw - 1.001f, t * mw - 0.5f)); int c0 = (int)at; int kx = (int)((at - c0) * 128); /* 128 steps: 255 * 128 still fits, and the result never leaves the two colours */ const u32 *p = m + c0 * th, *q = mw > 1 ? p + th : p;
 		float half = 0.5f * h * near, top = cy - half, low = cy + half, dv = th / (low - top); int light = (int)(256 * (1 - shade0 - (shade1 - shade0) * t));
 		V vx = wasm_i16x8_splat(kx), li = wasm_i16x8_splat(light);
-		#define TEXEL(v) ({ float vv = maxf(0, minf(th - 1.001f, (v))); int r = (int)vv; V vy = wasm_i16x8_splat((int)((vv - r) * 256)); \
+		#define TEXEL(v) ({ float vv = maxf(0, minf(th - 1.001f, (v))); int r = (int)vv; V vy = wasm_i16x8_splat((int)((vv - r) * 128)); \
 			V t0 = wasm_u16x8_extend_low_u8x16(wasm_v128_load64_zero(p + r)), t1 = wasm_u16x8_extend_low_u8x16(wasm_v128_load64_zero(q + r)); \
-			V s = wasm_i16x8_add(t0, wasm_i16x8_shr(wasm_i16x8_mul(wasm_i16x8_shr(wasm_i16x8_sub(t1, t0), 1), vx), 7)); V s1 = wasm_i64x2_shuffle(s, s, 1, 1); \
-			s = wasm_i16x8_add(s, wasm_i16x8_shr(wasm_i16x8_mul(wasm_i16x8_shr(wasm_i16x8_sub(s1, s), 1), vy), 7)); wasm_u16x8_shr(wasm_i16x8_mul(s, li), 8); })
+			V s = wasm_i16x8_add(t0, wasm_i16x8_shr(wasm_i16x8_mul(wasm_i16x8_sub(t1, t0), vx), 7)); V s1 = wasm_i64x2_shuffle(s, s, 1, 1); \
+			s = wasm_i16x8_add(s, wasm_i16x8_shr(wasm_i16x8_mul(wasm_i16x8_sub(s1, s), vy), 7)); wasm_u16x8_shr(wasm_i16x8_mul(wasm_i16x8_max(s, wasm_i16x8_splat(0)), li), 8); })
 		int y0 = maxi(0, down(top)), y1 = mini(H - 1, down(low)); u32* o = out + y0 * W + x; float v = (y0 + 0.5f - top) * dv - 0.5f;
 		for (int y = y0; y <= y1; y++, o += W, v += dv) {
 			V c = TEXEL(v); u32 full = 0xFF000000 | wasm_u32x4_extract_lane(wasm_u8x16_narrow_i16x8(c, c), 0); float k = minf(edge, minf(y + 1, low) - maxf(y, top));
