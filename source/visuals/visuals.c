@@ -50,6 +50,15 @@ EXPORT(blob) void blob(float cx, float cy, float rad, float r, float g, float b,
 		V* p = A + y * bw + x; *p = wasm_f32x4_add(*p, wasm_f32x4_mul(wasm_f32x4_sub(wasm_f32x4_mul(c, wasm_f32x4_splat(0.65f + 0.75f * k * k)), *p), wasm_f32x4_splat(minf(1, k * 2.4f) * strong)));
 	}
 }
+EXPORT(puff) void puff(float cx, float cy, float rad, float r, float g, float b, float strong, float rim) { // light that adds up; rim 0 = a soft dot, 1 = a disc with a bright edge
+	V c = wasm_f32x4_make(b * strong, g * strong, r * strong, 0); float q = 1 / (rad * rad);
+	for (int y = maxi(0, down(cy - rad)); y <= mini(bh - 1, down(cy + rad) + 1); y++) for (int x = maxi(0, down(cx - rad)); x <= mini(bw - 1, down(cx + rad) + 1); x++) {
+		float d2 = ((x - cx) * (x - cx) + (y - cy) * (y - cy)) * q; if (d2 >= 1) continue;
+		float k = 1 - d2, edge = d2 - 0.62f, v = (1 - rim) * k * k + rim * (minf(1, k * 5) * (0.42f + 5.2f * maxf(0, 0.14f - edge * edge * 4)));
+		A[y * bw + x] = wasm_f32x4_add(A[y * bw + x], wasm_f32x4_mul(c, wasm_f32x4_splat(v)));
+	}
+}
+EXPORT(wipe) void wipe(float keep) { V k = wasm_f32x4_splat(keep); for (int i = 0; i < bw * bh; i++) A[i] = wasm_f32x4_mul(A[i], k); }
 static const float grain[4][4] = {{-.47f, .03f, -.34f, .16f}, {.28f, -.22f, .41f, -.09f}, {-.28f, .22f, -.41f, .09f}, {.47f, -.03f, .34f, -.16f}};
 /* ---- soft clouds of colour, water and other fields ---- */
 static float dice[1024]; static int thrown;
@@ -137,6 +146,15 @@ EXPORT(curve) void curve(const float* at, float half, u32 c, float strong, int s
 EXPORT(spot) void spot(float cx, float cy, float r, u32 c, float strong) {
 	for (int y = maxi(0, down(cy - r - 1)); y <= mini(H - 1, down(cy + r + 1)); y++) for (int x = maxi(0, down(cx - r - 1)); x <= mini(W - 1, down(cx + r + 1)); x++) {
 		float dx = x + 0.5f - cx, dy = y + 0.5f - cy, v = unit(r + 0.5f - root(dx * dx + dy * dy)); if (v > 0) out[y * W + x] = mix(out[y * W + x], c, (int)(v * strong * 256));
+	}
+}
+EXPORT(poly) void poly(const float* p, int n, u32 c, float strong) { // corners clockwise, without dents
+	float l = p[0], e = l, t = p[1], f = t; for (int i = 1; i < n; i++) { l = minf(l, p[2 * i]); e = maxf(e, p[2 * i]); t = minf(t, p[2 * i + 1]); f = maxf(f, p[2 * i + 1]); }
+	float a[16], b[16], k[16]; if (n > 16) n = 16;
+	for (int i = 0; i < n; i++) { int j = (i + 1) % n; float dx = p[2 * j] - p[2 * i], dy = p[2 * j + 1] - p[2 * i + 1], s = 1 / maxf(1e-4f, root(dx * dx + dy * dy)); a[i] = -dy * s; b[i] = dx * s; k[i] = -(a[i] * p[2 * i] + b[i] * p[2 * i + 1]); }
+	for (int y = maxi(0, down(t - 1)); y <= mini(H - 1, down(f + 1)); y++) for (int x = maxi(0, down(l - 1)); x <= mini(W - 1, down(e + 1)); x++) {
+		float d = 1e9f; for (int i = 0; i < n; i++) d = minf(d, a[i] * (x + 0.5f) + b[i] * (y + 0.5f) + k[i]);
+		float v = unit(d + 0.5f); if (v > 0) out[y * W + x] = mix(out[y * W + x], c, (int)(v * strong * 256));
 	}
 }
 EXPORT(lamp) void lamp(float cx, float cy, float gw, float gh, float lw, float lh, u32 c, u32 core, float strong) { // glow, edge and light of one lamp

@@ -1295,7 +1295,7 @@ function EoleShell(relayout) {
 	}
 	function entryMenu(e, x, y) {
 		if(e.type == "ask" || e.type == "dj") return;
-		var own = e.type == "playlist", mine = own && editable(e), locked = own && plman.IsPlaylistLocked(e.index), list = function() { return handles(entryTracks(e)); };
+		var own = e.type == "playlist", mine = own && editable(e), fixed = own && locked(e.index), list = function() { return handles(entryTracks(e)); };
 		openMenu([
 			{label: "Play", icon: "play", key: "Space", run: function() { playEntry(e); }},
 			{label: "Play next", icon: "next", key: "N", run: function() { EoleQueue.playNext(list()); }},
@@ -1306,11 +1306,11 @@ function EoleShell(relayout) {
 			{label: "Convert to MP3", key: "M", run: function() { openTools("convert", entryTracks(e), e.name); }},
 			e.type == "all" ? null : {line: true},
 			mine && {label: "Add songs", key: "F", run: function() { openPage(e); finder = {open: true, text: "", active: false, name: e.name}; finderFocus(true); }},
-			own && {label: "Name & details", icon: "pencil", key: "E", off: locked, run: function() { renameList(e); }},
+			own && {label: "Name & details", icon: "pencil", key: "E", off: fixed, run: function() { renameList(e); }},
 			own && {label: ownPicture(e) ? "Change photo" : "Choose photo", icon: "picture", key: "C", run: function() { choosePicture(e); }},
 			own && ownPicture(e) && {label: "Remove photo", icon: "", run: function() { removePicture(e); }},
-			own && {label: "Delete", icon: "bin", key: "D", off: locked, run: function() {
-				openForm({title: "Delete from Your Library?", note: "This deletes \u201C" + e.name + "\u201D. The songs stay in your library.", ok: "Delete", done: function() { if(plman.GetPlaylistName(e.index) == e.name) plman.RemovePlaylistSwitch(e.index); }});
+			own && {label: "Delete", icon: "bin", key: "D", off: fixed, run: function() {
+				openForm({title: "Delete from Your Library?", note: "This deletes \u201C" + e.name + "\u201D. The songs stay in your library.", ok: "Delete", done: function() { var now = sameList(e); if(now) { plman.RemovePlaylistSwitch(now.index); self.playlistsChanged(); } }});
 			}},
 			e.ask && {label: "Remove", icon: "bin", run: function() {
 				asks.made = asks.made.filter(function(m) { return "ai:" + m.id != e.key; });
@@ -1596,7 +1596,13 @@ function EoleShell(relayout) {
 	}
 	/* ---------- adding songs to a playlist ---------- */
 	var finder = {open: false, text: "", active: false, name: ""}, caretOn = true, caretTimer = 0;
-	function editable(e) { return e.type == "playlist" && !plman.IsPlaylistLocked(e.index) && !plman.IsAutoPlaylist(e.index); }
+	// foobar2000 raises an error for a playlist that is gone, and a page can be painted once more after its playlist was deleted.
+	function locked(index) { return !(index >= 0 && index < plman.PlaylistCount) || plman.IsPlaylistLocked(index); }
+	function editable(e) { return e.type == "playlist" && !locked(e.index) && !plman.IsAutoPlaylist(e.index); }
+	function sameList(source) { // the playlist of a page as it is now, wherever it has moved to; undefined when it was deleted
+		return playlists().filter(function(p) { return source.guid ? p.guid == source.guid : p.index == source.index && p.name == source.name; })[0];
+	}
+	function alive(step) { return !step.page || step.page.source.type != "playlist" || !!sameList(step.page.source); }
 	function finderFocus(on) {
 		quick.active = seek.active = ask.active = tools.active = false;
 		finder.active = on;
@@ -1756,7 +1762,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			}
 			var words = describe(e), told = words && size >= px(120) ? wrapLines(gr, words, fonts.normal, tw).slice(0, 2) : [];
 			var ty = y + Math.max(0, Math.round((size - bigH - px(48) - told.length * px(20)) / 2));
-			if(e.type == "playlist" && !plman.IsPlaylistLocked(e.index)) zone("p-title", tx, ty, tw, bigH + px(46) + told.length * px(20), box, {tip: "Edit details", cursor: IDC_HAND, click: renamePage});
+			if(e.type == "playlist" && !locked(e.index)) zone("p-title", tx, ty, tw, bigH + px(46) + told.length * px(20), box, {tip: "Edit details", cursor: IDC_HAND, click: renamePage});
 			text(gr, e.type == "playlist" || e.type == "all" ? "Playlist" : e.type == "mix" ? e.over || "Made for you" : e.type == "album" ? "Album" : "Artist", fonts.normal, col.text, tx, ty, tw, px(22));
 			text(gr, e.name, fonts.big, col.text, tx, ty + px(22), tw, bigH);
 			told.forEach(function(l, i) { text(gr, l.trim() + (i == 1 && l.trim().length < words.length - told[0].length - 2 ? "\u2026" : ""), fonts.normal, col.sub, tx, ty + px(24) + bigH + i * px(20), tw + px(4), px(20)); });
@@ -2020,6 +2026,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function step(way) {
 		var order = plman.PlaybackOrder;
+		if(place && !(place.list < plman.PlaylistCount && place.index < plman.PlaylistItemCount(place.list))) place = null; // its playlist was deleted
 		if(way > 0) {
 			if(order == 2 && place && !plman.GetPlaybackQueueContents().length && place.index + 1 < plman.PlaylistItemCount(place.list)) startSong(place.list, place.index + 1, plman.GetPlaylistItems(place.list)[place.index + 1]);
 			else { comingUp = computeComing(); if(fb.IsPlaying) fb.Next(); else fb.Play(); }
@@ -2216,7 +2223,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		listen(false);
 	}
 	// The spectrum is made once and kept; hidden, its sound analysis only idles.
-	var backdrops = [["leds", "PSP: Equalizer"], ["water", "PSP: Water"], ["clouds", "PSP: Color clouds"], ["lines", "PSP: Lines"], ["blocks", "PSP: Blocks"], ["lime", "PSP: Lime"], ["amber", "PSP: Amber"], ["xmb", "PSP: XMB wave"], ["wave", "PSP: XMB ribbons"], ["threads", "PSP: XMB threads"], ["lights", "PSP: XMB lights"], ["wmpbars", "Media Player: Bars"], ["scope", "Media Player: Scope"], ["alchemy", "Media Player: Alchemy style"], ["battery", "Media Player: Battery style"], ["milk", "MilkDrop style"], ["bars", "Spectrum bars"], ["off", "Plain color"]];
+	var backdrops = [["leds", "PSP: Equalizer"], ["water", "PSP: Water"], ["clouds", "PSP: Color clouds"], ["wings", "PSP: Wings"], ["burst", "PSP: Burst"], ["tape", "PSP: Cassette"], ["lines", "PSP: Lines"], ["blocks", "PSP: Blocks"], ["lime", "PSP: Lime"], ["amber", "PSP: Amber"], ["xmb", "PSP: XMB wave"], ["wave", "PSP: XMB ribbons"], ["threads", "PSP: XMB threads"], ["lights", "PSP: XMB lights"], ["wmpbars", "Media Player: Bars"], ["scope", "Media Player: Scope"], ["alchemy", "Media Player: Alchemy style"], ["battery", "Media Player: Battery style"], ["milk", "MilkDrop style"], ["bars", "Spectrum bars"], ["off", "Plain color"]];
 	function setBackdrop(kind) { backdrop = kind; window.SetProperty("LYRICS backdrop", kind); listen(kind != "off"); soundUntil = Date.now() + 1500; if(kind != "off") startMoving(); window.Repaint(); }
 	function startMoving() { if(!spectrumTimer) { spectrumTimer = setInterval(moveSpectrum, 16); listen(backdrop != "off"); } }
 	function listen(on) { if(spectrum) vis.UpdateIntervalMs = on ? 16 : 60000; }
@@ -2249,7 +2256,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	var wholeAt = 0, drawnAt = 0, drawCost = 10;
 	function swirls() { return backdrop == "milk" || backdrop == "alchemy" || backdrop == "battery"; }
-	function darkScene() { return swirls() || backdrop == "leds" || backdrop == "clouds" || backdrop == "lines" || backdrop == "wmpbars" || backdrop == "scope"; }
+	function darkScene() { return swirls() || backdrop == "leds" || backdrop == "clouds" || backdrop == "lines" || backdrop == "wings" || backdrop == "burst" || backdrop == "tape" || backdrop == "wmpbars" || backdrop == "scope"; }
 	/* The PSP had another colour for every month. */
 	var MONTHS = [0x8E9AA3, 0xB8912A, 0x7FA32B, 0xC7568B, 0x2E7D4B, 0x7A4FB0, 0x2A9DB5, 0x1F5FB8, 0x5A2F9C, 0xB9701C, 0x7A4A2C, 0xA82A2A], monthly = window.GetProperty("LYRICS month colors", false);
 	function xmbScene() { return backdrop == "xmb" || backdrop == "wave" || backdrop == "threads" || backdrop == "lights"; }
@@ -2355,7 +2362,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function askPicture(r) {
 		if(pic.busy || !painter()) return;
-		var original = originalOf(), data = original ? soundWave(0.055) : backdrop == "scope" || backdrop == "lines" || swirls() ? soundWave() : null, m = {type: "frame", original: original, look: ownLook(), kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, unit: EoleScaling.scale(100) / 100, now: Date.now()};
+		var original = originalOf(), data = original ? soundWave(0.055) : backdrop == "scope" || backdrop == "lines" || swirls() ? soundWave() : null, m = {type: "frame", original: original, look: ownLook(), kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, unit: EoleScaling.scale(100) / 100, now: Date.now(), progress: fb.IsPlaying && fb.PlaybackLength > 0 ? fb.PlaybackTime / fb.PlaybackLength : 0, minutes: fb.IsPlaying ? Math.ceil(fb.PlaybackLength / 60) : 15};
 		if(m.w < 8 || m.h < 8) return;
 		pic.asked = Date.now();
 		pic.busy = true;
@@ -2443,7 +2450,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var back = lyricsBack(), light = brightScene() ? GetGrey(12) : nowPlaying || dark || darkScene() || xmbScene() ? GetGrey(255) : GetGrey(20);
 		if(pictureReady(r)) {} else if(full) gr.FillSolidRect(r.x, r.y, r.w, r.h, back); else round(gr, r.x, r.y, r.w, r.h, px(9), back);
 		drawSpectrum(gr, r, back);
-		var font = full ? fonts.singFull : fonts.sing, pad = full ? Math.round(r.w * 0.17) : Math.max(px(24), Math.min(px(72), Math.round(r.w * 0.08))), w = r.w - 2 * pad, box = {x: r.x, y: r.y, w: r.w, h: r.h}, dim = nowPlaying || darkScene() || xmbScene() ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" ? 0.68 : darkScene() ? 0.55 : brightScene() ? 0.5 : 0.42) : col.sub;
+		var font = full ? fonts.singFull : fonts.sing, pad = full ? Math.round(r.w * 0.17) : Math.max(px(24), Math.min(px(72), Math.round(r.w * 0.08))), w = r.w - 2 * pad, box = {x: r.x, y: r.y, w: r.w, h: r.h}, dim = nowPlaying || darkScene() || xmbScene() ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" || backdrop == "wings" || backdrop == "burst" || backdrop == "tape" ? 0.68 : darkScene() ? 0.55 : brightScene() ? 0.5 : 0.42) : col.sub;
 		if(!lyrics.lines) {
 			text(gr, !nowPlaying ? "Play a song to see its lyrics" : lyricsSearching ? "Looking for the lyrics\u2026" : "No lyrics found for this song", font, light, r.x + pad, r.y + Math.round(r.h * 0.4), w, Math.round(fonts.size * 4.6));
 			return;
@@ -2463,7 +2470,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			var y = r.y + top + row.y - pos;
 			if(y > r.y + r.h || y + row.h < r.y) return;
 			var over = lyrics.timed && zone("l-" + i, r.x + pad, y, w, row.h, box, {click: function() { lyricsHeld = 0; fb.PlaybackTime = lyrics.lines[i].time; lyrics.moved = true; self.lyricsTick(); }});
-			var ink = !lyrics.timed ? wordsTone(back, 0.9) : i == lyrics.current ? light : over ? wordsTone(back, 0.8) : i < lyrics.current ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" ? 0.78 : darkScene() ? 0.68 : 0.55) : dim;
+			var ink = !lyrics.timed ? wordsTone(back, 0.9) : i == lyrics.current ? light : over ? wordsTone(back, 0.8) : i < lyrics.current ? wordsTone(back, swirls() || backdrop == "leds" || backdrop == "blocks" || backdrop == "clouds" || backdrop == "wings" || backdrop == "burst" || backdrop == "tape" ? 0.78 : darkScene() ? 0.68 : 0.55) : dim;
 			row.parts.forEach(function(part, n) { text(gr, part.trim(), font, ink, r.x + pad, y + n * lh, w + px(8), lh, DT_LEFT, true); });
 		});
 		if(lyrics.source) text(gr, "Lyrics from " + lyrics.source, fonts.small, dim, r.x + pad, r.y + top + lyricsLayout.height - pos + px(10), w, px(24));
@@ -3840,8 +3847,9 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var key = navKey();
 		if(!key) return;
 		if(!nav.here || nav.here.key !== key) {
-			if(nav.here && !nav.going && !(nav.here.key == "list" && Date.now() - started < 4000)) { nav.back.push(nav.here); if(nav.back.length > 60) nav.back.shift(); nav.forward = []; }
+			if(nav.here && !nav.going && !(nav.here.key == "list" && Date.now() - started < 4000) && alive(nav.here)) { nav.back.push(nav.here); if(nav.back.length > 60) nav.back.shift(); nav.forward = []; }
 			nav.here = {key: key};
+			while(nav.back.length && nav.back[nav.back.length - 1].key === key) nav.back.pop(); // what lay between was deleted
 		}
 		nav.going = false;
 		nav.here.page = page; nav.here.tab = homeTab; nav.here.pos = pageScroll.pos;
@@ -3865,6 +3873,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			homeTab = to.tab;
 			homeBase = true;
 			var sort = to.page.sort, down = to.page.descending;
+			if(to.page.source.type == "playlist") { var list = sameList(to.page.source); if(list) { to.page.source = list; to.page.tracks = entryTracks(list); } }
 			show(to.page, true);
 			page.sort = sort; page.descending = down;
 			sortRows();
@@ -6249,7 +6258,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 27, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 28, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
@@ -6583,12 +6592,21 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		else if(this.lyricsArea) toggleLyrics(false);
 		else this.closePage();
 	};
+	var listCount = plman.PlaylistCount, listsKnown = "";
 	this.playlistsChanged = function() {
 		entries = null;
 		playlistCovers = {};
+		var known = playlists().map(function(p) { return p.guid + p.name; }).join("|"), gone = plman.PlaylistCount < listCount;
+		listCount = plman.PlaylistCount;
+		if(known != listsKnown) { listsKnown = known; homeParts = null; }
+		if(gone) { // places in the lists behind it have moved
+			nav.back = nav.back.filter(alive);
+			nav.forward = nav.forward.filter(alive);
+			place = null;
+			refreshComing();
+		}
 		if(page && page.source.type == "playlist") {
-			var same = playlists().filter(function(p) { return p.name == page.source.name; });
-			var found = same.filter(function(p) { return p.index == page.source.index; })[0] || same[0];
+			var found = sameList(page.source);
 			if(found) openPage(found, true); else this.closePage();
 		}
 		repaintAll();

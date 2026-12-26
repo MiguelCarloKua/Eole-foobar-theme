@@ -10,12 +10,12 @@ A different look for the [Eole theme](https://github.com/Ottodix/Eole-foobar-the
 
 ## Get it
 
-Download [`Eole-Setup.cmd`](installer/Eole-Setup.cmd) (the download button is on the right above the file) and double-click it. It is one small text file with a menu:
+New here? Download **[`Eole-Setup.exe`](https://github.com/MiguelCarloKua/Eole-foobar-theme/raw/new-look/installer/Eole-Setup.exe)** and open it. You do not need foobar2000 first. Choose:
 
 1. **Install or update Eole on this PC.**
 2. **Make a portable copy:** the player, Eole and your settings in one folder, on any drive or a USB stick.
 
-It downloads foobar2000 from foobar2000.org and Eole from here. Your settings stay, and the previous theme is kept as a backup. Windows may warn about a file from the internet: *More info*, *Run anyway*.
+It downloads foobar2000 from foobar2000.org and Eole from here. Your settings stay, and the previous theme is kept as a backup. Windows may warn, because the program is not signed: *More info*, *Run anyway*. The same as a small text file that you can read first: [`Eole-Setup.cmd`](installer/Eole-Setup.cmd). The source of the program is in [`installer/exe`](installer/exe).
 
 By hand: unpack the `eole-new-look` zip from the [updates folder](updates) into your profile folder (`%AppData%\foobar2000-v2`), over the original theme.
 

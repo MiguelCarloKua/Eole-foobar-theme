@@ -205,6 +205,100 @@ function EoleVisuals(bytes) {
 			X.curve(place, (s ? 0.7 : 1.2) * m.unit, s ? tone : core, (s ? 0.75 * part : 1) * strong, 0);
 		}
 	}
+	var stamps = [], stampAt = 0, flakes = [];
+	function glowing(m, w, h, dt) {
+		var small = Math.min(1, 720 / w, 480 / h), bw = Math.max(64, Math.round(w * small)), bh = Math.max(48, Math.round(h * small)), levels = m.levels, bass = 0, i, k, size = Math.min(bw, bh);
+		if(S.w != bw || S.h != bh || S.kind != m.kind) { X.layers(room("a", bw * bh * 16), room("b", bw * bh * 16), bw, bh); S.w = bw; S.h = bh; S.kind = m.kind; stamps = []; flakes = []; }
+		for(i = 0; i < 14; i++) bass += levels[i] / 14;
+		S.bass += (bass - S.bass) * Math.min(1, dt * 9); S.t += dt * (0.7 + 0.8 * S.bass);
+		var t = S.t, cx = bw * (m.words && bw > bh * 1.1 ? 0.7 : 0.5) + bw * 0.05 * Math.sin(t * 0.4), cy = bh / 2 + bh * 0.05 * Math.cos(t * 0.31);
+		if(m.kind == "wings") { // rows of discs, stamped again and again while they turn: warm on one side, cold on the other
+			X.wipe(0);
+			stampAt += dt;
+			if(stampAt > 0.085) { stampAt = 0; var now = []; for(i = 0; i < 12; i++) now.push(levels[2 + i * 5]); stamps.unshift({turn: t * 1.7, bend: 0.9 * Math.sin(t * 0.7), wide: 0.75 + 0.7 * S.bass, l: now, age: 0}); }
+			stamps.forEach(function(s) { s.age += dt; });
+			stamps = stamps.filter(function(s) { return s.age < 1.7; });
+			stamps.forEach(function(s) {
+				var fade = Math.pow(1 - s.age / 1.7, 1.5);
+				for(var side = 0; side < 2; side++) for(k = 0; k < 12; k++) {
+					var f = (k + 0.4) / 12, a = s.turn + side * Math.PI + s.bend * f + s.age * 0.35, rad = size * (0.05 + 0.44 * f * s.wide) * (1 + 0.18 * s.age), x = cx + rad * Math.cos(a) * 1.35, y = cy + rad * Math.sin(a) * 0.8, warm = side ? [0.08, 0.62, 0.78] : [1, 0.36 + 0.25 * (1 - f), 0.08];
+					X.puff(x, y, size * (0.032 + 0.022 * s.l[k] + 0.006 * f), warm[0] + 0.25 * (1 - f), warm[1] + 0.2 * (1 - f), warm[2] + 0.2 * (1 - f), fade * (0.45 + 1.1 * s.l[k]) * (1.7 - 1.2 * f), 0.45);
+				}
+			});
+			X.puff(cx, cy, size * (0.2 + 0.14 * S.bass) * (m.words ? 0.75 : 1), 1, 0.96, 0.92, 1.1 + 1.3 * S.bass, 0);
+		} else { // splinters of light that fly out from the middle
+			var turn = 0.35 * dt, zoom = Math.pow(1.7, dt), co = Math.cos(turn) / zoom, si = Math.sin(turn) / zoom;
+			X.again(co, si, cx - co * cx - si * cy, -si, co, cy + si * cx - co * cy, Math.pow(0.006, dt));
+			while(flakes.length < 520) flakes.push({a: Math.random() * 6.2832, r: Math.pow(Math.random(), 0.7), c: Math.random(), s: 0.6 + Math.random(), b: Math.floor(Math.random() * 60)});
+			flakes.forEach(function(p) {
+				p.r += dt * p.s * (0.12 + 0.75 * S.bass) * (0.25 + p.r); p.a += dt * 0.28 * (1.2 - p.r);
+				if(p.r > 1.15) { p.r = 0.03 + 0.12 * Math.random(); p.a = Math.random() * 6.2832; }
+				var l = levels[p.b], c = p.c < 0.42 ? [0.16, 0.42, 1] : p.c < 0.68 ? [0.2, 0.85, 0.25] : p.c < 0.88 ? [0.62, 0.36, 1] : [0.9, 0.85, 0.35];
+				X.puff(cx + p.r * size * 0.56 * Math.cos(p.a) * 1.15, cy + p.r * size * 0.56 * Math.sin(p.a), size * (0.011 + 0.013 * p.r + 0.012 * l), c[0], c[1], c[2], dt * 13 * (0.25 + 1.2 * l) * Math.min(1, p.r * 5) * (1.2 - 0.8 * p.r), 0);
+			});
+		}
+		X.grown(room("spots", w * 8), room("line", (bw + 1) * 16), 4, 5, 5, m.words ? 0.45 : 1);
+	}
+	/* The cassette. The tape moves from the left reel to the right one while the song plays. */
+	var LETTERS = {A: "0E11111F111111", B: "1E11111E11111E", C: "0F10101010100F", D: "1E11111111111E", E: "1F10101E10101F", I: "0E04040404040E", M: "111B1515111111", N: "11191513111111", O: "0E11111111110E", P: "1E11111E101010", R: "1E11111E141211", S: "0F10100E01011E", T: "1F040404040404", Y: "11110A04040404",
+		0: "0E11131519110E", 1: "040C040404040E", 2: "0E11010204081F", 3: "1E01010E01011E", 4: "02060A121F0202", 5: "1F101E0101110E", 6: "0608101E11110E", 7: "1F010204080808", 8: "0E11110E11110E", 9: "0E11110F01020C"};
+	function pixels(words, x, y, dot, colour, strong) { // in the letters of an old display; returns how wide it was
+		dot = Math.max(1, Math.round(dot));
+		for(var i = 0; i < words.length; i++) { var l = LETTERS[words[i]]; if(l) for(var row = 0; row < 7; row++) { var bits = parseInt(l.substr(2 * row, 2), 16); for(var b = 0; b < 5; b++) if(bits & 16 >> b) X.box(Math.round(x + (6 * i + b) * dot), Math.round(y + row * dot), dot, dot, colour, strong); } }
+		return 6 * words.length * dot;
+	}
+	var reel = 0;
+	function cassette(m, w, h, dt) {
+		sheet(w, h, m.back, 0);
+		var tone = function(c, k) { // behind the lyrics everything is darker
+			if(!m.words) return c;
+			var out = 0;
+			for(var i = 0; i < 24; i += 8) out |= Math.round((c >> i & 255) * k + (m.back >> i & 255) * (1 - k)) << i;
+			return out;
+		};
+		var shape = function(p, c) { X.poly(floats("poly", p), p.length / 2, c, 1); };
+		var label = Math.round(h * 0.8), stripe = Math.round(h * 0.13), wh = Math.min(label * 0.7, w * 0.3), high = wh * 2, red = tone(0xE2452F, 0.45), cream = tone(0xF4EFC6, 0.3), black = tone(0x14120F, 0.45), all = 256, done = Math.max(0, Math.min(1, m.progress || 0)), bass = 0, i;
+		for(i = 0; i < 10; i++) bass += m.levels[i] / 10;
+		reel += dt * 1.9;
+		X.box(0, 0, w, label, red, all);
+		X.box(0, label, w, stripe, cream, all);
+		var ww = Math.min(w * 0.76, wh * 3.44), wx = (w - ww) / 2, wy = (label - wh) / 2, round = high * 0.03, dot = high / 150;
+		// the dark window with round corners
+		var brown = tone(0x2A1A14, 0.45), fine = tone(0x8C876C, 0.45), ring = tone(0x2B2824, 0.45);
+		X.box(Math.round(wx + round), Math.round(wy), Math.round(ww - 2 * round), Math.round(wh), black, all);
+		X.box(Math.round(wx), Math.round(wy + round), Math.round(ww), Math.round(wh - 2 * round), black, all);
+		[wx + round, wx + ww - round].forEach(function(x) { X.spot(x, wy + round, round, black, 1); X.spot(x, wy + wh - round, round, black, 1); });
+		var mid = wy + wh / 2, far = ww * 0.29, r = wh * 0.27, mw = ww * 0.33, mh = wh * 0.8, mx = w / 2 - mw / 2, my = mid - mh / 2;
+		// the little window: how much tape is left on the left, and on the right already
+		X.box(Math.round(mx), Math.round(my), Math.round(mw), Math.round(mh), cream, all);
+		var left = mw * (0.62 - 0.5 * done), right = mw * (0.12 + 0.5 * done), bulge = mh * 0.06;
+		for(i = 0; i < mh; i++) { var u = (i / mh - 0.5) * 2, bend = bulge * (1 - u * u); X.box(Math.round(mx), Math.round(my) + i, Math.round(Math.max(0, left - bulge + bend)), 1, brown, all); var rw = Math.round(Math.max(0, right - bulge + bend)); X.box(Math.round(mx + mw) - rw, Math.round(my) + i, rw, 1, brown, all); }
+		X.box(Math.round(mx), Math.round(mid), Math.round(mw), Math.max(1, Math.round(dot * 0.8)), fine, 190);
+		for(i = 1; i < 6; i++) X.box(Math.round(mx + mw * i / 6), Math.round(mid - mh * 0.09), Math.max(1, Math.round(dot * 0.8)), Math.round(mh * 0.18), fine, 190);
+		// two reels with six teeth, they turn a little faster when they are nearly empty
+		[-1, 1].forEach(function(side) {
+			var x = w / 2 + side * far * 1.18, full = side < 0 ? 1 - done : done, a0 = -reel * (1.5 - 0.7 * full);
+			X.spot(x, mid, r, cream, 1); X.spot(x, mid, r * 0.86, ring, 1); X.spot(x, mid, r * 0.8, cream, 1); X.spot(x, mid, r * 0.52, black, 1);
+			for(var k = 0; k < 6; k++) {
+				var a = a0 + k * Math.PI / 3, c = Math.cos(a), s = Math.sin(a), tooth = function(d, q) { return [x + c * d - s * q, mid + s * d + c * q]; }, b = r * 0.085;
+				shape([].concat(tooth(r * 0.3, -b), tooth(r * 0.56, -b), tooth(r * 0.56, b), tooth(r * 0.3, b)), cream);
+				var g = a + Math.PI / 6; X.spot(x + r * 0.67 * Math.cos(g), mid + r * 0.67 * Math.sin(g), r * 0.055, ring, 1);
+			}
+		});
+		var side1 = (wx) / 2, ink = tone(0x1A1512, 0.45), minutes = String(Math.max(1, m.minutes || 15));
+		var tiny = Math.max(1, Math.round(Math.min(dot, wx / 38)));
+		if(wx > 34) {
+			pixels("A", side1 - tiny * 7.5, wy + wh * 0.16, tiny * 3, ink, all); pixels("SIDE", side1 - tiny * 12, wy + wh * 0.72, tiny, ink, all);
+			pixels(minutes, w - side1 - minutes.length * tiny * 6, wy + wh * 0.26, tiny * 2, ink, all); pixels("MIN", w - side1 - tiny * 9, wy + wh * 0.72, tiny, ink, all);
+		}
+		var ly = label + stripe / 2 - dot * 4;
+		pixels("TYPE I", wx, ly, dot * 1.1, ink, all); pixels("STEREO", wx + ww - 36 * Math.max(1, Math.round(dot * 1.1)), ly, dot * 1.1, ink, all);
+		var arrow = tone(0xD8321F, 0.45), ax = w / 2 - high * 0.05, ay = ly + dot * 4, al = high * 0.1, at = high * 0.012;
+		X.box(Math.round(ax), Math.round(ay - at / 2), Math.round(al * 0.7), Math.max(1, Math.round(at)), arrow, all);
+		shape([ax + al * 0.62, ay - at * 2.2, ax + al, ay, ax + al * 0.62, ay + at * 2.2], arrow);
+		// a level meter below, like the lights of a recorder
+		var bars = 24, bx = w / 2 - high * 0.4, bw = high * 0.8 / bars; for(i = 0; i < bars; i++) X.box(Math.round(bx + i * bw), Math.round(label + stripe + (h - label - stripe) / 2 - high * 0.012), Math.max(1, Math.round(bw * 0.7)), Math.max(2, Math.round(high * 0.025)), i > 19 ? 0xE2452F : i > 14 ? 0xE7B23A : 0x5FBF7A, i < bass * bars * 1.1 ? m.words ? 120 : 230 : 40);
+	}
 	var stacks = [];
 	function blocks(m, w, h, dt) { // little tiles that pile up
 		var size = Math.max(8, Math.round(Math.min(w / 34, h / 22))), cols = Math.floor(w / size), side = (w - cols * size) >> 1, gap = Math.max(1, Math.round(size * 0.1)), most = Math.floor(h * 0.62 / size);
@@ -258,7 +352,7 @@ function EoleVisuals(bytes) {
 		var dt = Math.min(0.12, Math.max(0, (m.now - S.last) / 1000));
 		S.last = m.now;
 		this.size(m.w, m.h);
-		if(m.kind == "wave") waves(m, m.w, m.h, dt); else if(m.kind == "leds") lamps(m, m.w, m.h, dt); else if(fields[m.kind]) field(m, m.w, m.h, dt); else if(m.kind == "lines") pinched(m, m.w, m.h, dt); else if(m.kind == "blocks") blocks(m, m.w, m.h, dt); else if(m.kind == "xmb" || m.kind == "threads" || m.kind == "lights") xmb(m, m.w, m.h, dt); else if(m.kind == "wmpbars") columns(m, m.w, m.h, dt);
+		if(m.kind == "wave") waves(m, m.w, m.h, dt); else if(m.kind == "leds") lamps(m, m.w, m.h, dt); else if(fields[m.kind]) field(m, m.w, m.h, dt); else if(m.kind == "wings" || m.kind == "burst") glowing(m, m.w, m.h, dt); else if(m.kind == "tape") cassette(m, m.w, m.h, dt); else if(m.kind == "lines") pinched(m, m.w, m.h, dt); else if(m.kind == "blocks") blocks(m, m.w, m.h, dt); else if(m.kind == "xmb" || m.kind == "threads" || m.kind == "lights") xmb(m, m.w, m.h, dt); else if(m.kind == "wmpbars") columns(m, m.w, m.h, dt);
 		else if(m.kind == "scope") scope(m, m.w, m.h); else if(swirls[m.kind]) swirl(m, m.w, m.h, dt); else plainBars(m, m.w, m.h);
 		return this.copy();
 	};

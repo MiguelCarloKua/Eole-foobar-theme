@@ -45,9 +45,9 @@ function Copy-Eole($from, $to) { # into the folder with the settings of foobar20
   foreach ($n in 'themes', 'user-components-x64', 'milkdrop2') { Copy-Item -LiteralPath (Join-Path $from $n) $to -Recurse -Force }
   # A setup that exists already is never touched
   $start = Join-Path (Join-Path $from 'installer') 'starter'
-  $fresh = -not (Test-Path -LiteralPath (Join-Path $to 'config.sqlite'))
+  $fresh = [bool]$script:unused -or -not (Test-Path -LiteralPath (Join-Path $to 'config.sqlite'))
   $conf = Join-Path $to 'configuration'; $columns = Join-Path $conf 'foo_ui_columns.dll.cfg'
-  if ($fresh) { Copy-Item -LiteralPath (Join-Path $start 'config.sqlite') $to }
+  if ($fresh) { Copy-Item -LiteralPath (Join-Path $start 'config.sqlite') $to -Force }
   if (-not (Test-Path -LiteralPath $columns)) {
     [void][IO.Directory]::CreateDirectory($conf)
     Copy-Item -LiteralPath (Join-Path (Join-Path $start 'configuration') 'foo_ui_columns.dll.cfg') $conf
@@ -56,9 +56,13 @@ function Copy-Eole($from, $to) { # into the folder with the settings of foobar20
   $fresh -or [bool]$script:had
 }
 function Install-Here {
-  $exe = @($env:ProgramW6432, $env:ProgramFiles) | Where-Object { $_ } | ForEach-Object { Join-Path (Join-Path $_ 'foobar2000') 'foobar2000.exe' } | Where-Object { Test-64 $_ } | Select-Object -First 1
+  $dirs = @($env:ProgramW6432, $env:ProgramFiles) | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'foobar2000' }
+  foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\foobar2000 (x64)', 'HKLM:\SOFTWARE\foobar2000') { try { $r = Get-ItemProperty -LiteralPath $k -ErrorAction Stop; $dirs += @($r.InstallLocation, $r.InstallDir) | Where-Object { $_ } } catch { } }
+  $exe = $dirs | Where-Object { -not (Test-Path -LiteralPath (Join-Path $_ 'portable_mode_enabled')) } | ForEach-Object { Join-Path $_ 'foobar2000.exe' } | Where-Object { Test-64 $_ } | Select-Object -First 1
   Wait-Closed
   $script:had = Test-Path -LiteralPath (Join-Path $usual 'themes/eole/js')
+  # its installer leaves a first settings file, so this has to be known before
+  $script:unused = -not (Test-Path -LiteralPath (Join-Path $usual 'config.sqlite'))
   if (-not $exe -and -not $had) {
     Say 'The 64-bit foobar2000 was not found. Its own installer opens now.' Yellow
     Say 'Choose the standard installation, and do not start foobar2000 at the end.' Yellow
