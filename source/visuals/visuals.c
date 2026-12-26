@@ -58,6 +58,19 @@ EXPORT(puff) void puff(float cx, float cy, float rad, float r, float g, float b,
 		A[y * bw + x] = wasm_f32x4_add(A[y * bw + x], wasm_f32x4_mul(c, wasm_f32x4_splat(v)));
 	}
 }
+EXPORT(ring) void ring(float cx, float cy, float rad, float r, float g, float b, float fill, float edge, float wide) { // a light out of focus: a faint disc with a thin bright edge, wide in points
+	V c = wasm_f32x4_make(b, g, r, 0); float q = 1 / wide, big = rad + 0.5f;
+	for (int y = maxi(0, down(cy - rad)); y <= mini(bh - 1, down(cy + rad) + 1); y++) {
+		float dy = y - cy, half = big * big - dy * dy; if (half <= 0) continue; half = root(half); V* p = A + y * bw;
+		for (int x = maxi(0, down(cx - half) + 1); x <= mini(bw - 1, down(cx + half)); x++) {
+			float in = rad - root((x - cx) * (x - cx) + dy * dy), k = 1 - (in < wide ? wide - in : in - wide) * q, v = in >= 2 * wide ? fill : fill * unit(in + 0.5f) + edge * maxf(0, k);
+			p[x] = wasm_f32x4_add(p[x], wasm_f32x4_mul(c, wasm_f32x4_splat(v)));
+		}
+	}
+}
+EXPORT(ground) void ground(const V* c) { // the small picture filled with the colours of its four corners: left top, right top, left bottom, right bottom
+	for (int y = 0; y < bh; y++) { V t = wasm_f32x4_splat((float)y / bh), l = wasm_f32x4_add(c[0], wasm_f32x4_mul(wasm_f32x4_sub(c[2], c[0]), t)), e = wasm_f32x4_add(c[1], wasm_f32x4_mul(wasm_f32x4_sub(c[3], c[1]), t)), s = wasm_f32x4_mul(wasm_f32x4_sub(e, l), wasm_f32x4_splat(1.f / bw)); for (int x = 0; x < bw; x++) { A[y * bw + x] = l; l = wasm_f32x4_add(l, s); } }
+}
 EXPORT(wipe) void wipe(float keep) { V k = wasm_f32x4_splat(keep); for (int i = 0; i < bw * bh; i++) A[i] = wasm_f32x4_mul(A[i], k); }
 static const float grain[4][4] = {{-.47f, .03f, -.34f, .16f}, {.28f, -.22f, .41f, -.09f}, {-.28f, .22f, -.41f, .09f}, {.47f, -.03f, .34f, -.16f}};
 /* ---- soft clouds of colour, water and other fields ---- */
@@ -139,6 +152,13 @@ EXPORT(band) void band(const float* top, const float* low, u32 c, float strong) 
 }
 EXPORT(curve) void curve(const float* at, float half, u32 c, float strong, int soft) {
 	for (int x = 0; x < W; x++) {
+		float s = (at[mini(W - 1, x + 1)] - at[maxi(0, x - 1)]) * 0.5f, m = at[x], r = half * root(1 + minf(s * s, 400)); int t = maxi(0, down(m - r - 0.5f)), f = mini(H - 1, down(m + r + 0.5f)); u32* p = out + t * W + x;
+		for (int y = t; y <= f; y++, p += W) { float d = y + 0.5f - m; if (d < 0) d = -d; float v = soft ? maxf(0, 1 - d / r) : unit(r + 0.5f - d); if (soft) v *= v; *p = mix(*p, c, (int)(v * strong * 256)); }
+	}
+}
+// the same with a colour of its own for every column
+EXPORT(ribbon) void ribbon(const float* at, float half, const u32* colours, float strong, int soft) {
+	for (int x = 0; x < W; x++) { u32 c = colours[x];
 		float s = (at[mini(W - 1, x + 1)] - at[maxi(0, x - 1)]) * 0.5f, m = at[x], r = half * root(1 + minf(s * s, 400)); int t = maxi(0, down(m - r - 0.5f)), f = mini(H - 1, down(m + r + 0.5f)); u32* p = out + t * W + x;
 		for (int y = t; y <= f; y++, p += W) { float d = y + 0.5f - m; if (d < 0) d = -d; float v = soft ? maxf(0, 1 - d / r) : unit(r + 0.5f - d); if (soft) v *= v; *p = mix(*p, c, (int)(v * strong * 256)); }
 	}

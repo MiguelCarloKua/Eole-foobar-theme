@@ -2224,6 +2224,22 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	// The spectrum is made once and kept; hidden, its sound analysis only idles.
 	var backdrops = [["leds", "PSP: Equalizer"], ["water", "PSP: Water"], ["clouds", "PSP: Color clouds"], ["wings", "PSP: Wings"], ["burst", "PSP: Burst"], ["tape", "PSP: Cassette"], ["lines", "PSP: Lines"], ["blocks", "PSP: Blocks"], ["lime", "PSP: Lime"], ["amber", "PSP: Amber"], ["xmb", "PSP: XMB wave"], ["wave", "PSP: XMB ribbons"], ["threads", "PSP: XMB threads"], ["lights", "PSP: XMB lights"], ["wmpbars", "Media Player: Bars"], ["scope", "Media Player: Scope"], ["alchemy", "Media Player: Alchemy style"], ["battery", "Media Player: Battery style"], ["milk", "MilkDrop style"], ["bars", "Spectrum bars"], ["off", "Plain color"]];
+	// Lines and Blocks in a colour of choice: "" as on the PSP, "rgb" the moving rainbow, "accent", or a colour like FF8800.
+	var paints = {lines: window.GetProperty("LYRICS paint lines", ""), blocks: window.GetProperty("LYRICS paint blocks", "")};
+	function paintOf(kind) { var p = paints[kind]; return !p ? null : p == "rgb" ? "rgb" : p == "accent" ? GREEN & 0xFFFFFF : /^[0-9A-F]{6}$/.test(p) ? parseInt(p, 16) : null; }
+	function setPaint(kind, value) { paints[kind] = value; window.SetProperty("LYRICS paint " + kind, value); if(backdrop != kind) setBackdrop(kind); else window.Repaint(); }
+	function paintItems(kind, name) {
+		var p = paints[kind], own = /^[0-9A-F]{6}$/.test(p);
+		return {label: "Color of " + name, sub: [
+			{label: "Original", mark: !p, run: function() { setPaint(kind, ""); }},
+			{label: "RGB", mark: p == "rgb", run: function() { setPaint(kind, "rgb"); }},
+			{label: "Accent color", mark: p == "accent", run: function() { setPaint(kind, "accent"); }},
+			{label: "Choose a color\u2026", mark: own, run: function() { setTimeout(function() { // the click has to be over before Windows shows its dialog
+				var before = own ? solid(p) : GREEN, picked = utils.ColourPicker(window.ID, before);
+				if(own || (picked & 0xFFFFFF) !== (before & 0xFFFFFF)) setPaint(kind, ("00000" + (picked & 0xFFFFFF).toString(16)).slice(-6).toUpperCase());
+			}, 50); }}
+		]};
+	}
 	function setBackdrop(kind) { backdrop = kind; window.SetProperty("LYRICS backdrop", kind); listen(kind != "off"); soundUntil = Date.now() + 1500; if(kind != "off") startMoving(); window.Repaint(); }
 	function startMoving() { if(!spectrumTimer) { spectrumTimer = setInterval(moveSpectrum, 16); listen(backdrop != "off"); } }
 	function listen(on) { if(spectrum) vis.UpdateIntervalMs = on ? 16 : 60000; }
@@ -2256,11 +2272,11 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	var wholeAt = 0, drawnAt = 0, drawCost = 10;
 	function swirls() { return backdrop == "milk" || backdrop == "alchemy" || backdrop == "battery"; }
-	function darkScene() { return swirls() || backdrop == "leds" || backdrop == "clouds" || backdrop == "lines" || backdrop == "wings" || backdrop == "burst" || backdrop == "tape" || backdrop == "wmpbars" || backdrop == "scope"; }
+	function darkScene() { return swirls() || backdrop == "leds" || backdrop == "clouds" || backdrop == "lines" || backdrop == "burst" || backdrop == "tape" || backdrop == "wmpbars" || backdrop == "scope"; }
 	/* The PSP had another colour for every month. */
 	var MONTHS = [0x8E9AA3, 0xB8912A, 0x7FA32B, 0xC7568B, 0x2E7D4B, 0x7A4FB0, 0x2A9DB5, 0x1F5FB8, 0x5A2F9C, 0xB9701C, 0x7A4A2C, 0xA82A2A], monthly = window.GetProperty("LYRICS month colors", false);
 	function xmbScene() { return backdrop == "xmb" || backdrop == "wave" || backdrop == "threads" || backdrop == "lights"; }
-	var BRIGHT = {water: 0x86D0E8, blocks: 0xF6F1F3, lime: 0xC6D92A, amber: 0xEAB868}; // with dark words
+	var BRIGHT = {wings: 0xA5C908, water: 0x86D0E8, blocks: 0xF6F1F3, lime: 0xC6D92A, amber: 0xEAB868}; // with dark words
 	function brightScene() { return backdrop in BRIGHT; }
 	function wordsTone(back, part) { if(!brightScene()) return mixWhite(back, part); var c = function(n) { return Math.round((back >> n & 255) * (1 - part * 0.92)); }; return RGB(c(16), c(8), c(0)); }
 	function lyricsBack() { // the plain colour behind the words, their shades are mixed from it
@@ -2362,7 +2378,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function askPicture(r) {
 		if(pic.busy || !painter()) return;
-		var original = originalOf(), data = original ? soundWave(0.055) : backdrop == "scope" || backdrop == "lines" || swirls() ? soundWave() : null, m = {type: "frame", original: original, look: ownLook(), kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, top: backdrop == "tape" ? tapeHead(r) || px(48) : 0, unit: EoleScaling.scale(100) / 100, now: Date.now(), progress: fb.IsPlaying && fb.PlaybackLength > 0 ? fb.PlaybackTime / fb.PlaybackLength : 0, minutes: fb.IsPlaying ? Math.ceil(fb.PlaybackLength / 60) : 15};
+		var original = originalOf(), data = original ? soundWave(0.055) : backdrop == "scope" || backdrop == "lines" || swirls() ? soundWave() : null, m = {type: "frame", original: original, look: ownLook(), kind: backdrop, w: Math.round(r.w), h: Math.round(r.h), back: lyricsBack() & 0xFFFFFF, paint: paintOf(backdrop), levels: pic.levels, pcm: data && Float32Array.from(data), words: !!lyrics.lines, top: backdrop == "tape" ? tapeHead(r) || px(48) : 0, unit: EoleScaling.scale(100) / 100, now: Date.now(), progress: fb.IsPlaying && fb.PlaybackLength > 0 ? fb.PlaybackTime / fb.PlaybackLength : 0, minutes: fb.IsPlaying ? Math.ceil(fb.PlaybackLength / 60) : 15};
 		if(m.w < 8 || m.h < 8) return;
 		pic.asked = Date.now();
 		pic.busy = true;
@@ -2436,7 +2452,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		bx -= s + px(6);
 		var at = bx;
 		button("l-spec", "Backdrop", function() { var pick = function(b) { return {label: b[1].replace(/^.*?: /, ""), mark: backdrop == b[0], run: function() { setBackdrop(b[0]); }}; }, group = function(name, start, more) { var own = backdrops.filter(function(b) { return b[1].indexOf(start) === 0; }); return {label: name, mark: own.some(function(b) { return b[0] == backdrop; }), sub: own.map(pick).concat(more)}; };
-			openMenu([{label: "Behind the lyrics", off: true}, group("PSP", "PSP: ", [{line: true}, {label: "Colors of the month", mark: monthly, run: function() { monthly = !monthly; window.SetProperty("LYRICS month colors", monthly); if(!xmbScene()) setBackdrop("xmb"); window.Repaint(); }}]), group("Windows Media Player", "Media Player: ", originalItems())].concat(backdrops.filter(function(b) { return !/: /.test(b[1]); }).map(pick), backdrop == "milk" ? [{line: true}, ownLooks()] : []), at + s - px(200), y + s + px(6)); });
+			openMenu([{label: "Behind the lyrics", off: true}, group("PSP", "PSP: ", [{line: true}, paintItems("lines", "Lines"), paintItems("blocks", "Blocks"), {label: "Colors of the month", mark: monthly, run: function() { monthly = !monthly; window.SetProperty("LYRICS month colors", monthly); if(!xmbScene()) setBackdrop("xmb"); window.Repaint(); }}]), group("Windows Media Player", "Media Player: ", originalItems())].concat(backdrops.filter(function(b) { return !/: /.test(b[1]); }).map(pick), backdrop == "milk" ? [{line: true}, ownLooks()] : []), at + s - px(200), y + s + px(6)); });
 		[12.5, 19].forEach(function(m) { var last = null; for(var i = 0; i <= 14; i++) { var p = [9 + i, m + 2.6 * Math.sin(i * 0.45 + (m > 15 ? 0.9 : 0))]; if(last) line(last[0], last[1], p[0], p[1]); last = p; } });
 		gr.SetSmoothingMode(0);
 		var lw = hint ? gr.CalcTextWidth(hint, fonts.small) + px(6) : 0;
@@ -6275,7 +6291,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 31, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 32, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
