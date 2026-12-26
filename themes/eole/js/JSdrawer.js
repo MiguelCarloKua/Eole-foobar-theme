@@ -4085,7 +4085,12 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var home = getHome(), top = y, wide = Math.min(w, px(1240));
 		x += Math.round((w - wide) / 2); // in the middle of very wide windows
 		w = wide;
-		if(!home.tiles[0].count && home.tiles.length < 2) { text(gr, "Add music to your library to fill this page", fonts.normal, col.sub, x, y, w, px(40)); return; }
+		if(!home.tiles[0].count && home.tiles.length < 2) {
+			text(gr, "Welcome", fonts.sing, col.text, x, y + px(10), w, px(50));
+			text(gr, "Choose the folder with your music, and this page fills by itself.", fonts.normal, col.sub, x, y + px(62), w, px(26));
+			pill(gr, "h-folders", "Choose music folders", "plus", x, y + px(104), box, function() { fb.RunMainMenuCommand("Library/Configure"); });
+			return;
+		}
 		if(!glassOn()) gr.FillGradRect(p.x, p.y - pos, p.w, px(230), 90, dark ? mixWhite(col.page, 0.09) : shade(col.page, 0.94), col.page, 1);
 		var cx = x;
 		[["all", "All"], ["mixes", "Mixes"], ["artists", "Artists"], ["albums", "Albums"], ["browse", "Browse"]].forEach(function(c) {
@@ -6176,6 +6181,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		y += cardH + px(20);
 
 		section("Playback");
+		option("stopafter", "Stop after this song", "Only once, then it is off again.", fb.StopAfterCurrent, function() { fb.StopAfterCurrent = !fb.StopAfterCurrent; window.Repaint(); });
+		option("cursor", "Next song from the selection", "After this song, the one you have selected plays.", fb.PlaybackFollowCursor, function() { fb.PlaybackFollowCursor = !fb.PlaybackFollowCursor; window.Repaint(); });
 		var ways = [["Off", 0], ["Crossfade", 1], ["DJ mix", 2]].map(function(o) { return [o[0], mix.style == o[1], function() { setMix(o[1], mix.seconds); }]; }), lengths = [2, 4, 6, 8, 10, 12].map(function(n) { return [n + " seconds", mix.seconds == n, function() { setMix(mix.style, n); }]; });
 		dropdown("mix", "Song transitions", ["Songs follow each other without mixing.", "The end of a song fades into the next one.", "Beats are lined up and the bass is handed over halfway, like a DJ does."][mix.style], picked(ways), function() { return ways; });
 		if(mix.style) dropdown("len", "Transition length", "How long both songs play together.", picked(lengths), function() { return lengths; });
@@ -6221,6 +6228,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		button("uprepo", "GitHub repository", news.repo || "Not set. New versions there can then be installed from here.", news.repo ? "Change" : "Set", askRepository);
 
 		section("foobar2000");
+		if(!prefs.follow) option("match", "Its windows match Eole", "Preferences, Properties and the other windows of foobar2000 turn dark or light together with Eole.", matching, function() { matching = !matching; window.SetProperty("WINDOWS match", matching); matchWindows(true); window.Repaint(); });
 		button("pref", "Preferences", "Output device, file types, shortcuts and components. This is foobar2000's own window.", "Open", function() { fb.RunMainMenuCommand("File/Preferences"); });
 		button("lib", "Music folders", "The folders your library is read from.", "Open", function() { fb.RunMainMenuCommand("Library/Configure"); });
 		button("old", "Older views", "Panels and wallpapers of the Playlists, Now playing and Visualization views.", "Layout options", function() { command(5812); });
@@ -6228,10 +6236,20 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		pageScroll.limit(y - start + px(16) - p.h);
 		scrollbar(gr, pageScroll, box, "page");
 	}
+	/* The other windows of foobar2000 follow Columns UI, which has a command for light and one for dark. It is used only when something changes. */
+	var matching = window.GetProperty("WINDOWS match", true);
+	function matchWindows(now) {
+		if(!matching || prefs.follow) return;
+		var want = dark ? "Dark" : "Light";
+		if(!now && window.GetProperty("WINDOWS are", "") == want) return;
+		window.SetProperty("WINDOWS are", want);
+		try { fb.RunMainMenuCommand("View/Mode/" + want); } catch(e) {}
+	}
+	setTimeout(matchWindows, 4000);
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 26, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 27, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
@@ -6696,7 +6714,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 				if(a) openPage(a);
 				return true;
 			case "eole_shell_dark":
-				if(dark !== !!info) { dark = !!info; window.SetProperty("DRAWER dark", dark); setColours(); window.Repaint(); iconSoon(); }
+				if(dark !== !!info) { dark = !!info; window.SetProperty("DRAWER dark", dark); setColours(); window.Repaint(); iconSoon(); setTimeout(matchWindows, 900); }
 				return true;
 		}
 		if(name === "set_font") { this.fontChanged(info); return true; }
