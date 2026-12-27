@@ -7350,6 +7350,12 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		return {image: sheet1, x: x, y: y, w: w, h: h};
 	}
 	function pixels(image) { var d = image.GetPixelData("bgra32"); return new Uint8Array(d.buffer || d, d.byteOffset || 0, image.Width * image.Height * 4); }
+	function pageAround(gr) { // the page where the player lies, straight to the screen and without its clickable places
+		var b = self.skinBar, kept = [zones, coverQueue, photoQueue, partNow, seen, self.flowBox];
+		zones = []; coverQueue = []; photoQueue = []; seen = [b.y, b.y + b.h];
+		try { surf(gr, "page", b.x, b.y, b.w, b.h); if(self.page) drawPage(gr); else if(self.lyricsArea) drawLyricsView(gr); } catch(e) { console.log("Eole glass: " + e); }
+		zones = kept[0]; coverQueue = kept[1]; photoQueue = kept[2]; partNow = kept[3]; seen = kept[4]; self.flowBox = kept[5];
+	}
 	function lensMap(w, h, corner, hem) { // where every point of the glass looks at, how sharp it is there, its light and its coverage
 		var key = [w, h, corner, hem, dark].join();
 		if(lens.key == key) return lens.map;
@@ -7369,10 +7375,10 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function glassPill(gr, b, alone) { // the capsule of the player. alone: only this part is painted, so the page around it comes first
 		var hem = px(20), key = [b.x, b.y, b.w, b.h, dark, lens.stamp, light].join(), kept = alone && lens.kept && lens.kept.key == key ? lens.kept : null; // as long as the page is the same, its glass is too
-		if(light) { if(alone) { var bare1 = pageBelow(self.skinBar); if(bare1) gr.GdiDrawBitmap(bare1.image.CreateRawBitmap(), bare1.x, bare1.y, bare1.w, bare1.h, 0, 0, bare1.w, bare1.h); } round(gr, b.x - 1, b.y - 1, b.w + 2, b.h + 2, b.h / 2 + 1, dark ? GetGrey(70) : GetGrey(206)); round(gr, b.x, b.y, b.w, b.h, b.h / 2, dark ? GetGrey(46) : GetGrey(252)); return; }
+		if(light) { if(alone) pageAround(gr); round(gr, b.x - 1, b.y - 1, b.w + 2, b.h + 2, b.h / 2 + 1, dark ? GetGrey(70) : GetGrey(206)); round(gr, b.x, b.y, b.w, b.h, b.h / 2, dark ? GetGrey(46) : GetGrey(252)); return; }
 		var below = kept ? kept.below : pageBelow({x: b.x - hem, y: b.y - hem, w: b.w + 2 * hem, h: b.h + 2 * hem});
 		if(!below) return;
-		if(alone) { if(!below.raw) below.raw = below.image.CreateRawBitmap(); gr.GdiDrawBitmap(below.raw, below.x, below.y, below.w, below.h, 0, 0, below.w, below.h); } // letters have no coverage of their own in such a picture, copied as it is they are right
+		if(alone) pageAround(gr);
 		if(kept) { softShadow(gr, b, b.h / 2, px(9), dark ? 0.5 : 0.17); gr.DrawImage(kept.image, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h, 0, 255); return; }
 		var around = below;
 		if(below.w != b.w + 2 * hem || below.h != b.h + 2 * hem) { // at the end of the window
@@ -8808,7 +8814,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 40, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 41, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
