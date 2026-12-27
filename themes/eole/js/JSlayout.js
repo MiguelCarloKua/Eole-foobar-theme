@@ -124,6 +124,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
     var shell = null;
     if (eoleContainer === 'root') {
         try { include(fb.ProfilePath + 'themes\\eole\\js\\JSvisuals.js'); } catch(e) { console.log('Eole visuals: ' + e); }
+        include(fb.ProfilePath + 'themes\\eole\\js\\JSclean.js');
         include(fb.ProfilePath + 'themes\\eole\\js\\JSdj.js');
         include(fb.ProfilePath + 'themes\\eole\\js\\JSdrawer.js');
         shell = new EoleShell(function () { updateLayout(); });

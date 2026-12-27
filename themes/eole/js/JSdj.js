@@ -344,6 +344,6 @@ var EoleDj = (function() {
 	}
 	/* A station does not talk between all songs. mode: 1 before every song, 2 like on the radio, 0 only where a set begins. */
 	function talks(c, mode, set, i) { if(set.count || mode == 1) return true; if(mode != 2) return false; var quiet = c.quiet || 0, now = quiet >= 2 || Math.random() < (quiet ? 0.65 : 0.5); c.quiet = now ? 0 : quiet + 1; return now; }
-	return {moment: moment, moments: moments, ideas: ideas, plan: plan, know: know, part: part, link: link, intro: intro, talks: talks, facts: facts, story: story, clean: clean, season: season, shelves: shelves, words: {LINKS: LINKS, INTRO: INTRO}};
+	return {mood: mood, moment: moment, moments: moments, ideas: ideas, plan: plan, know: know, part: part, link: link, intro: intro, talks: talks, facts: facts, story: story, clean: clean, season: season, shelves: shelves, words: {LINKS: LINKS, INTRO: INTRO}};
 })();
 if(typeof module !== "undefined") module.exports = EoleDj;
