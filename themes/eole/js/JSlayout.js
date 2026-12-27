@@ -124,6 +124,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
     var shell = null;
     if (eoleContainer === 'root') {
         try { include(fb.ProfilePath + 'themes\\eole\\js\\JSvisuals.js'); } catch(e) { console.log('Eole visuals: ' + e); }
+        include(fb.ProfilePath + 'themes\\eole\\js\\JSdj.js');
         include(fb.ProfilePath + 'themes\\eole\\js\\JSdrawer.js');
         shell = new EoleShell(function () { updateLayout(); });
         // The drawer replaces the old column on the left; it can be shown again afterwards.
@@ -300,6 +301,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         on_playlist_items_added = on_playlist_items_removed = on_playlist_items_reordered = function () { shell.itemsChanged(); };
         on_library_items_added = on_library_items_removed = on_library_items_changed = function () { shell.libraryChanged(); };
         on_playback_new_track = function () { shell.playbackChanged(true); };
+        on_playback_dynamic_info_track = on_playback_dynamic_info = function () { shell.streamChanged(); };
         on_playback_starting = function (cmd) { shell.starting(cmd); };
         on_playback_stop = function (reason) { shell.playbackChanged(false, reason); };
         on_playback_queue_changed = on_playback_order_changed = function () { shell.queueChanged(); };

@@ -25,7 +25,7 @@ EoleColours.read();
 /* Panels nobody sees yet cost start-up time. Their script is read when they are shown for the first time.
    The panels of the layout call include() for it as their last step, so that is where it waits. */
 (function() {
-	var later = /[\\\/](WSHfilter(_alt)?|WSHlibrary_tree|WSHsmoothplaylistmanager|WSHplaylistheader|WSHsmoothplaylist_trackinfos|SMPbiography|WSHlyrics_title|WSHnowplaying)\.js$/i, all = globalThis, read = all.include;
+	var later = /[\\\/](WSHfilter(_alt)?|WSHlibrary_tree|WSHsmoothplaylistmanager|WSHplaylistheader|WSHsmoothplaylist_trackinfos|SMPbiography|WSHlyrics_title|WSHnowplaying|WSHgraphicbrowser_trackinfos)\.js$/i, all = globalThis, read = all.include;
 	// These change settings that every panel stores for itself.
 	var settings = /^(setGlobalParameter|use_|colors|enableResizableBorders|show(FiltersTogglerBtn|InLibrary)|MemSolicitation|thumbnailWidthMax|coverCacheWidthMax|display_toggle_buttons|libraryFilter_tagMode|DiskCacheState|LoadAll|adapt_to_playlist|lyrics_cover_style|smoothProgressChanged|Right_panel_follow|playRandom|SetRandom|save_filter_state|playlist_titleformat|bio_stick)|(dark_theme$|_customGroup_label$|^wallpaper)/;
 	all.include = function(path) {
@@ -70,6 +70,7 @@ var EoleMotion = {
 	start: function() {
 		var last = Date.now(), lastScript = last;
 		return setInterval(function() {
+			if(!window.IsVisible) { last = Date.now(); return; } // nobody looks
 			var now = Date.now(), dt = EoleMotion.elapsed(last, now);
 			last = now;
 			brw.scrollStep(dt);

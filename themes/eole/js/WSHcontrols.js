@@ -298,7 +298,7 @@ function drawCenteredBar(gr) {
 	if(properties.showTrackInfo && centeredBar.infoW > px(40)) {
 		var bold = gdi.Font(font_adjusted.Name, font_adjusted.Size, 1), artist = g_text_artist.replace(/^ -  /, "");
 		var titleH = gr.CalcTextHeight("Mg", bold), artistH = gr.CalcTextHeight("Mg", font), top = Math.round((wh - (centeredBar.phone ? px(12) : 0) - titleH - artistH - px(3)) / 2);
-		var heart = fb.IsPlaying && !!current_played_track, infoW = centeredBar.infoW - (heart ? px(36) : 0), wide = Math.max(gr.CalcTextWidth(scheduler_string + g_text_title, bold), gr.CalcTextWidth(artist, font));
+		var heart = fb.IsPlaying && !!current_played_track && !webInfo, infoW = centeredBar.infoW - (heart ? px(36) : 0), wide = Math.max(gr.CalcTextWidth(scheduler_string + g_text_title, bold), gr.CalcTextWidth(artist, font));
 		gr.GdiDrawText(scheduler_string + g_text_title, bold, colors.normal_txt, centeredBar.infoX, top, infoW, titleH, DT_LEFT | flags);
 		gr.GdiDrawText(artist, font, sub, centeredBar.infoX, top + titleH + px(3), infoW, artistH, DT_LEFT | flags);
 		showTitleTooltip = wide > infoW;
@@ -1175,6 +1175,7 @@ function get_text(metadb) {
         g_text_title_prefix="";
     }
 	if(g_text_second_line=="?") g_text_second_line = "";
+	if(webInfo && metadb && /^https?:/i.test(metadb.RawPath)) { g_text_title = webInfo.title; g_text_artist = webInfo.artist; g_text_title_prefix = ""; g_text_second_line = ""; }
 	setRatingBtn(metadb);
 	g_panel.set_title_text(g_text_title);
 	g_panel.set_artist_text(g_text_artist);
@@ -2214,6 +2215,7 @@ function on_notify_data(name, info) {
 		break;
 		case "eole_neighbours": try { neighbours = JSON.parse(info); } catch(e) {} break;
 		case "eole_dj_state": setDjOn(!!info); break;
+		case "eole_web_now": try { webInfo = info ? JSON.parse(info) : null; } catch(e) { webInfo = null; } get_text(); window.Repaint(); break;
 		case "eole_play_switch": // from the compact player
 			if(djOn) break;
 			if(info == "shuffle") playMode.shuffle = !playMode.shuffle; else playMode.repeat = (playMode.repeat + 1) % 3;
@@ -3987,6 +3989,8 @@ function drawDjButton(gr, x, y, size, near) { // the ring of the DJ on blue; its
 	gr.FillEllipse(c - r * 0.35 - d * 0.02, m - r * 0.35 + d * 0.025, r * 0.7, r * 0.7, blue);
 	gr.SetSmoothingMode(0);
 }
+var webInfo = null; // names of a radio station or a sample, which have no tags
+setTimeout(function() { window.NotifyOthers("eole_web_request", 0); }, 1200);
 var neighbours = {next: "", prev: ""}; // the songs around the playing one, told by the layout container
 function tipOf(button) {
 	if(!centeredBar.active || !layout_state.isEqual(0)) return button.tooltip_text;
