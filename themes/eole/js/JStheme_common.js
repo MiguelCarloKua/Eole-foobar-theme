@@ -4,7 +4,7 @@ var EoleColours = {
 	standard: {accent: "2FCB6E", dark: {page: "1E1E1E", panel: "121212", frame: "000000"}, light: {page: "FFFFFF", panel: "F8F8F8", frame: "E0E0E0"}},
 	own: {dark: {}, light: {}},
 	read: function(value) {
-		try { var v = JSON.parse(value === undefined ? utils.FileExists(this.file) ? utils.ReadTextFile(this.file) : "{}" : value); this.own = {accent: v.accent, dark: v.dark || {}, light: v.light || {}, surface: v.surface, back: v.back, picture: v.picture, header: v.header, clear: v.clear, blur: v.blur, grad: v.grad, view: v.view, viewOn: v.viewOn, style: v.style, mine: v.mine}; } catch(e) {}
+		try { var v = JSON.parse(value === undefined ? utils.FileExists(this.file) ? utils.ReadTextFile(this.file) : "{}" : value); this.own = {accent: v.accent, dark: v.dark || {}, light: v.light || {}, surface: v.surface, back: v.back, picture: v.picture, header: v.header, clear: v.clear, blur: v.blur, grad: v.grad, view: v.view, viewOn: v.viewOn, style: v.style, layout: v.layout, mine: v.mine}; } catch(e) {}
 	},
 	hex: function(name, dark) {
 		var own = name == "accent" ? this.own.accent : this.own[dark ? "dark" : "light"][name];

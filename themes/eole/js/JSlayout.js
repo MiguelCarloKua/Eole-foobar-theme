@@ -5,6 +5,14 @@ var EoleLayout = {
     },
     // Rounded panels with a gap between them: drawer, main view and right panel.
     frame: function (w, h, top, controls, s) {
+        if (s.skin) { // another arrangement, see EoleShell.skin
+            var from = s.skin.top + (s.banner_px || 0), high = Math.max(0, h - from - s.skin.foot);
+            return {
+                drawer: { x: 0, y: s.skin.side ? 0 : from, w: s.drawer_px, h: s.skin.side ? h : high },
+                main: { x: s.drawer_px, y: from, w: Math.max(0, w - s.drawer_px - s.right_px), h: high },
+                right: { x: w - s.right_px, y: from, w: s.right_px, h: high }
+            };
+        }
         top += s.banner_px || 0;
         var g = s.gap, height = Math.max(0, h - top - controls - g - (s.nav_px || 0)), left = s.drawer_px ? g + s.drawer_px + g : g, right = s.right_px ? s.right_px + g : 0;
         return {
@@ -34,6 +42,10 @@ var EoleLayout = {
             if (full && s.full_lyrics) { // nothing but the lyrics, drawn by the container, and the player bar
                 ['top_bar', 'library', 'playlists', 'artist_info', 'visualization', 'lyrics', 'now_playing', 'track_infos'].forEach(function (name) { place(name, false, 0, 0, 0, 0); });
                 place('controls', true, 0, h - controls, w, controls);
+                return panels;
+            }
+            if (full && s.skin) { // all of it is drawn by the container
+                ['top_bar', 'controls', 'library', 'playlists', 'artist_info', 'visualization', 'lyrics', 'now_playing', 'track_infos'].forEach(function (name) { place(name, false, 0, 0, 0, 0); });
                 return panels;
             }
             if (full && s.gap) {
@@ -190,7 +202,8 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         if (sidebarCoverMetrics) s.sidebar_cover_metrics = sidebarCoverMetrics;
         if (shell) {
             s.full_lyrics = s.layout_state === 0 && (shell.fullLyrics() || shell.compactOn());
-            s.edge_px = s.layout_state === 0 && shell.filled() ? EoleScaling.scale(4) : 0; // room for the mouse to take the lower edge
+            s.skin = s.layout_state === 0 && !s.full_lyrics ? shell.skin() : (shell.skin(), null);
+            s.edge_px = s.layout_state === 0 && !s.skin && shell.filled() ? EoleScaling.scale(4) : 0; // room for the mouse to take the lower edge
             s.nav_px = s.layout_state === 0 && !s.full_lyrics ? shell.navHeight() : 0;
             s.drawer_px = s.full_lyrics ? 0 : shell.width(window.Width);
             s.page_open = shell.sheetOpen() || shell.pageOpen() || shell.modalOpen(); // both need the space of the main view
@@ -307,8 +320,8 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
         on_playback_stop = function (reason) { shell.playbackChanged(false, reason); };
         on_playback_queue_changed = on_playback_order_changed = function () { shell.queueChanged(); };
         on_playback_seek = function () { shell.sought(); shell.lyricsTick(); };
-        on_volume_change = function () { if (shell.compactOn()) window.Repaint(); };
-        on_playback_pause = function (state) { shell.paused(!!state); if (shell.compactOn()) window.Repaint(); };
+        on_volume_change = function () { if (shell.compactOn()) window.Repaint(); else shell.skinSoon(); };
+        on_playback_pause = function (state) { shell.paused(!!state); if (shell.compactOn()) window.Repaint(); else shell.skinSoon(); };
         on_http_request_done = function (id, success, text, status) { shell.httpDone(id, success, text, status); };
         on_download_file_done = function (path, success, why) { shell.downloadDone(path, success, why); };
         on_metadb_changed = function () { shell.infoChanged(); };

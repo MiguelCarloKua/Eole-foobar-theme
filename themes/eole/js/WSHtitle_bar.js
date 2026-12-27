@@ -1214,7 +1214,9 @@ function on_size(w, h) {
         //g_wallpaperImg = setWallpaperImg(globalProperties.default_wallpaper, fb.GetNowPlaying());
     }
 }
+var skinned = false; // another layout draws the whole window, this bar is hidden then
 function SetPseudoCaption(){
+	if(skinned) { try { fb.Window.ClearPseudoCaption(); } catch(e) {} return; }
 	if(layout_state.isEqual(0)) {
 		if(slimOn()) { // the widest free area moves the window
 			var pill = placePillSearch(), left = titlePx(8) + buttons.Settings.w + navWidth() + buttons.Home.w + (drawerHidden() ? buttons.Drawer.w : 0), after = pill.x + pill.w + titlePx(8);
@@ -2797,6 +2799,13 @@ function on_notify_data(name, info) {
 		break;
 		case "eole_command": // from the Settings page
 			(function(id) { setTimeout(function() { draw_main_menu(0, 0, id); tellPrefs(); }, 1); })(Number(info));
+		break;
+		case "eole_skin":
+			skinned = !!info;
+			SetPseudoCaption();
+		break;
+		case "eole_main_menu":
+			(function(x, y) { setTimeout(function() { draw_main_menu(x, y); tellPrefs(); }, 1); })(Number(info.x), Number(info.y)); // read now, it is gone afterwards
 		break;
 		case "eole_caption":
 			SetPseudoCaption();
