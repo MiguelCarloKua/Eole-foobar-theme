@@ -483,7 +483,7 @@ function EoleShell(relayout) {
 	}
 
 	/* ---------- library ---------- */
-	var fields = ["$if2(%title%,%filename%)", "$if2(%artist%,)", "$if2(%album artist%,)", "$if2(%album%,)", "$if2(%date%,)", "$if2(%added%,)", "$if2(%genre%,)", "$if2(%bpm%,)", "$if2(%itunesadvisory%,$if2(%explicit%,$if2(%parental advisory%,)))", "$if2($meta_sep(artist,'|~|'),)"];
+	var fields = ["$if2(%title%,%filename%)", "$if2(%artist%,)", "$if2(%album artist%,)", "$if2(%album%,)", "$if2(%date%,)", "$if2(%added%,)", "$if2(%genre%,)", "$if2(%bpm%,)", "$if2(%itunesadvisory%,$if2(%explicit%,$if2(%parental advisory%,)))", "$if2($meta_sep(artist,'|~|'),)", "$if2(%file_created%,)", "$if2(%last_modified%,)"];
 	var library = null, libraryTimer = 0;
 	function toArray(list) {
 		var out = [];
@@ -559,10 +559,16 @@ function EoleShell(relayout) {
 	   several artists is in the catalog of every one of them: t.albumArtist is the first, t.guests are the others.
 	   t.various is what the file says instead of a name, t.byline how the file writes several names. */
 	var NOBODY = /^\s*(various( artists?)?|v\.?\s?a\.?|verschiedene( interpreten)?|varios( artistas)?)\s*$/i, known = null;
+	/* When a song came. The player knows when it saw a file for the first time. For a whole collection that was read in at once this is the
+	   same day everywhere and says nothing about the order; on such a day the age of the files does. */
+	var crowded = {};
+	function earlier(a, b) { a = /^\d{4}/.test(a) ? a : ""; b = /^\d{4}/.test(b) ? b : ""; return a && b ? a < b ? a : b : a || b; } // a copied file keeps the older of the two
+	function arrive(t) { var day = t.added.slice(0, 10); t.came = crowded[day] && t.born ? day + " " + t.born : t.added; return t; }
+	function newer(a, b) { return a.came > b.came ? -1 : a.came < b.came ? 1 : 0; }
 	function rawTracks(list) {
 		var columns = fields.map(function(f) { return fb.TitleFormat(f).EvalWithMetadbs(list); });
 		return toArray(list).map(function(handle, i) {
-			return {handle: handle, title: columns[0][i], artist: columns[1][i] || columns[2][i], albumArtist: columns[2][i] || columns[1][i], album: columns[3][i], date: columns[4][i], added: columns[5][i], genre: columns[6][i], bpm: parseFloat(columns[7][i]) || 0, explicit: advisory(columns[8][i], columns[0][i]), says: !!columns[8][i], length: Math.max(0, handle.Length), order: i, names: columns[9][i] ? columns[9][i].split("|~|") : columns[1][i] ? [columns[1][i]] : []};
+			return {handle: handle, title: columns[0][i], artist: columns[1][i] || columns[2][i], albumArtist: columns[2][i] || columns[1][i], album: columns[3][i], date: columns[4][i], added: columns[5][i], born: earlier(columns[10][i], columns[11][i]), genre: columns[6][i], bpm: parseFloat(columns[7][i]) || 0, explicit: advisory(columns[8][i], columns[0][i]), says: !!columns[8][i], length: Math.max(0, handle.Length), order: i, names: columns[9][i] ? columns[9][i].split("|~|") : columns[1][i] ? [columns[1][i]] : []};
 		});
 	}
 	function learnNames(tracks) { // names that occur on their own; how most files write them wins
@@ -597,7 +603,7 @@ function EoleShell(relayout) {
 	}
 	function readTracks(list) {
 		if(!known) getLibrary();
-		return rawTracks(list).map(settle);
+		return rawTracks(list).map(settle).map(arrive);
 	}
 	function getLibrary() {
 		if(library) return library;
@@ -607,16 +613,22 @@ function EoleShell(relayout) {
 		groupsOf.clear();
 		learnNames(tracks);
 		tracks.forEach(settle);
+		var perDay = {};
+		tracks.forEach(function(t) { var d = t.added.slice(0, 10); if(d) perDay[d] = (perDay[d] || 0) + 1; });
+		crowded = {};
+		for(var d1 in perDay) if(perDay[d1] > 40) crowded[d1] = true;
+		tracks.forEach(arrive);
 		var file = function(t, name) { // puts a song into the catalog of an artist
 			var id = "r:" + name, artist = artists[id];
 			if(!artist) {
-				artist = artists[id] = {key: id, type: "artist", name: name, sub: "Artist", added: "", handle: t.handle, tracks: []};
+				artist = artists[id] = {key: id, type: "artist", name: name, sub: "Artist", added: "", came: "", handle: t.handle, tracks: []};
 				artist.nameKey = artist.search = plain(name);
 				artistList.push(artist);
 				var k = EoleClean.key(name); if(k && !byName[k]) byName[k] = name;
 			}
 			artist.tracks.push(t);
 			if(t.added > artist.added) artist.added = t.added;
+			if(t.came > artist.came) artist.came = t.came;
 		};
 		tracks.forEach(function(t) {
 			t.titleKey = plain(t.title);
@@ -624,13 +636,14 @@ function EoleShell(relayout) {
 			if(t.album && t.album != "?") {
 				var key = albumId(t), album = albums[key];
 				if(!album) {
-					album = albums[key] = {key: key, type: "album", name: t.album, sub: t.byline || t.albumArtist, lead: t.albumArtist, various: !!t.various, date: t.date, added: "", handle: t.handle, tracks: []};
+					album = albums[key] = {key: key, type: "album", name: t.album, sub: t.byline || t.albumArtist, lead: t.albumArtist, various: !!t.various, date: t.date, added: "", came: "", handle: t.handle, tracks: []};
 					album.nameKey = plain(t.album);
 					album.search = album.nameKey + "\n" + plain(t.albumArtist);
 					albumList.push(album);
 				}
 				album.tracks.push(t);
 				if(t.added > album.added) album.added = t.added;
+				if(t.came > album.came) album.came = t.came;
 			}
 			if(t.albumArtist && t.albumArtist != "?") {
 				file(t, t.albumArtist);
@@ -990,12 +1003,12 @@ function EoleShell(relayout) {
 	this.drawer = this.page = null;
 	var SORTS = {recent: "Recents", added: "Recently added", name: "Alphabetical", by: "Creator", own: "Custom order"};
 	function sortsHere() { return tab == "playlists" ? ["recent", "added", "name", "by", "own"] : tab == "albums" ? ["recent", "added", "name", "by"] : ["recent", "added", "name"]; }
-	function drawerSort() { var kept = window.GetProperty("DRAWER sort " + tab, "recent"); return sortsHere().indexOf(kept) < 0 ? "recent" : kept; }
-	function sorted(list) {
-		var by = drawerSort(), lists = tab == "playlists", key = function(e) { return e.nameKey || plain(e.name); }, up = function(a, b) { return a < b ? -1 : a > b ? 1 : 0; };
+	function drawerSort(of) { var kept = window.GetProperty("DRAWER sort " + (of || tab), "recent"); return !of && sortsHere().indexOf(kept) < 0 ? "recent" : kept; }
+	function sorted(list, of) {
+		var by = drawerSort(of), lists = (of || tab) == "playlists", key = function(e) { return e.nameKey || plain(e.name); }, up = function(a, b) { return a < b ? -1 : a > b ? 1 : 0; };
 		if(by == "own") return list;
 		var all = list.map(function(e, i) {
-			return {e: e, i: i, name: key(e), added: lists ? e.index : e.added, used: by == "recent" ? usedAt(e) : 0, who: by != "by" ? "" : !lists ? plain(e.sub) + "|" + (e.date || "") : locked(e.index) ? 2 : plman.IsAutoPlaylist(e.index) ? 1 : 0};
+			return {e: e, i: i, name: key(e), added: lists ? e.index : e.came, used: by == "recent" ? usedAt(e) : 0, who: by != "by" ? "" : !lists ? plain(e.sub) + "|" + (e.date || "") : locked(e.index) ? 2 : plman.IsAutoPlaylist(e.index) ? 1 : 0};
 		});
 		all.sort(by == "name" ? function(a, b) { return up(a.name, b.name) || a.i - b.i; } : by == "by" ? function(a, b) { return up(a.who, b.who) || up(a.name, b.name); } : function(a, b) { return b.used - a.used || (by == "recent" && lists ? a.i - b.i : up(b.added, a.added)) || a.i - b.i; });
 		return all.map(function(o) { return o.e; });
@@ -1043,7 +1056,7 @@ function EoleShell(relayout) {
 	}
 	function drawerEntries() {
 		if(entries) return entries;
-		if(tab == "playlists") entries = [allSongs(), {key: "dj", type: "dj", name: "DJ", nameKey: "dj", sub: "Click to start listening", count: 0}, {key: "radio", type: "radio", name: "Radio", nameKey: "radio", sub: "Live stations", count: 0}].concat(sorted(playlists()));
+		if(tab == "playlists") entries = [allSongs(), {key: "dj", type: "dj", name: "DJ", nameKey: "dj", sub: "Click to start listening", count: 0}, {key: "radio", type: "radio", name: "Radio", nameKey: "radio", sub: "Live stations", count: 0}].concat(sorted(playlists(), "playlists"));
 		else entries = sorted(getLibrary()[tab].slice());
 		return entries;
 	}
@@ -1651,7 +1664,7 @@ function EoleShell(relayout) {
 	pageScroll.limit = function(max) { Scroller.prototype.limit.call(this, self.skinBar ? max + px(80) : max); };
 	var sorts = {
 		title: function(t) { return plain(t.title); }, album: function(t) { return plain(t.album); },
-		added: function(t) { return t.added; }, length: function(t) { return t.length; }, artist: function(t) { return plain(t.artist); }, genre: function(t) { return plain(t.genre); }
+		added: function(t) { return t.came; }, length: function(t) { return t.length; }, artist: function(t) { return plain(t.artist); }, genre: function(t) { return plain(t.genre); }
 	};
 	this.pageOpen = function() { return !!page; };
 	var quick = {text: "", active: false}; // search inside the open page
@@ -1936,7 +1949,7 @@ function EoleShell(relayout) {
 		page.tracks.forEach(function(t) { have[t.handle.Path + "|" + t.handle.SubSong] = true; });
 		free = lib.filter(function(t) { return !have[t.handle.Path + "|" + t.handle.SubSong]; });
 		if(whole) return best(free, whole.split(" "), whole, "titleKey", 12);
-		return free.slice().sort(function(a, b) { return a.added > b.added ? -1 : a.added < b.added ? 1 : 0; }).slice(0, 10);
+		return free.slice().sort(newer).slice(0, 10);
 	}
 	function addToPlaylist(row) {
 		var index = page.source.index;
@@ -3162,12 +3175,12 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		rows.slice(first, first + many).forEach(function(row, n) {
 			var ry = ty + n * lh, from = 0, to = row.b - row.a;
 			if(!t.multi) { while(from < to && row.x[from] < t.slide - 1) from++; while(to > from && row.x[to] - t.slide > tw + 1) to--; }
-			if(active && b > row.a && a < row.b) { var s1 = Math.max(row.x[Math.max(from, a - row.a)], t.slide), s2 = row.x[Math.min(to, b - row.a)]; if(s2 > s1) gr.FillSolidRect(tx + s1 - t.slide, ry, s2 - s1, lh, mixTwo(GREEN, back, 0.45)); }
+			if(active && b > row.a && a < row.b) { var s1 = Math.max(row.x[Math.max(from, a - row.a)], t.slide), s2 = row.x[Math.min(to, b - row.a)]; if(s2 > s1) gr.FillSolidRect(tx + s1 - t.slide, ry, s2 - s1, lh, washed(GREEN, back, 0.45)); }
 			gr.GdiDrawText(hard(t.shown.slice(row.a + from, row.a + to)), font, col.text, tx + Math.round(row.x[from] - t.slide), ry, tw + px(10), lh, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 			if(active && caretOn && n + first == line) gr.FillSolidRect(tx + Math.round((row.x[t.caret - row.a] || 0) - t.slide), ry + px(2), Math.max(1, px(1)), lh - px(4), col.text);
 		});
 	}
-	function mixTwo(a, b, part) { var c = function(s) { return Math.round((a >> s & 255) * part + (b >> s & 255) * (1 - part)); }; return RGB(c(16), c(8), c(0)); }
+	function washed(a, b, part) { var c = function(s) { return Math.round((a >> s & 255) * part + (b >> s & 255) * (1 - part)); }; return RGB(c(16), c(8), c(0)); }
 	function drawForm(gr) {
 		var f = modal.form, W = window.Width, H = window.Height, main = self.frame.main, w = Math.min(px(f.wide || (f.photo || f.fields.length > 3 ? 540 : 440)), W - px(24)), pad = px(24), back = dark ? GetGrey(40) : GetGrey(255), inner = w - 2 * pad;
 		var headH = px(64), footH = px(76), label = px(24), one = px(42), gap = px(12), side = f.photo && inner > px(400) ? px(180) : 0;
@@ -3811,7 +3824,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function podNow() { podOpen({kind: "now", title: "Now Playing"}); }
 	function podSongs(title, tracks, sub) { return podList(title, tracks.map(function(t, i) { return {name: t.title, sub: sub ? t.artist : "", run: function() { playRows(tracks, i, title); podNow(); }}; })); }
 	function podAlbums(title, albums, first) { return podList(title, (first || []).concat(albums.map(function(a) { return {name: a.name, more: true, run: function() { podOpen(podSongs(a.name, a.tracks)); }}; }))); }
-	function sorted(list) { return list.slice().sort(function(a, b) { return a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0; }); }
+	function byLetter(list) { return list.slice().sort(function(a, b) { return a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0; }); }
 	function podHome() {
 		var lib = getLibrary();
 		return podList("Eole", [
@@ -3819,8 +3832,8 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			{name: "Music", more: true, run: function() {
 				podOpen(podList("Music", [
 					{name: "Playlists", more: true, run: function() { podOpen(podList("Playlists", playlists().filter(function(p) { return p.count; }).map(function(p) { return {name: p.name, more: true, run: function() { podOpen(podSongs(p.name, readTracks(plman.GetPlaylistItems(p.index)), true)); }}; }))); }},
-					{name: "Artists", more: true, run: function() { podOpen(podList("Artists", sorted(lib.artists).map(function(a) { return {name: a.name, more: true, run: function() { var own = lib.albums.filter(function(l) { return l.sub == a.name; }); podOpen(podAlbums(a.name, own, [{name: "All Songs", more: true, run: function() { podOpen(podSongs(a.name, a.tracks)); }}])); }}; }))); }},
-					{name: "Albums", more: true, run: function() { podOpen(podAlbums("Albums", sorted(lib.albums))); }},
+					{name: "Artists", more: true, run: function() { podOpen(podList("Artists", byLetter(lib.artists).map(function(a) { return {name: a.name, more: true, run: function() { var own = lib.albums.filter(function(l) { return l.sub == a.name; }); podOpen(podAlbums(a.name, own, [{name: "All Songs", more: true, run: function() { podOpen(podSongs(a.name, a.tracks)); }}])); }}; }))); }},
+					{name: "Albums", more: true, run: function() { podOpen(podAlbums("Albums", byLetter(lib.albums))); }},
 					{name: "Songs", more: true, run: function() { podOpen(podSongs("Songs", lib.tracks.slice().sort(function(a, b) { return a.titleKey < b.titleKey ? -1 : a.titleKey > b.titleKey ? 1 : 0; }), true)); }},
 					{name: "Favorites", more: true, run: function() { var r = ratingOf.EvalWithMetadbs(handles(lib.tracks)); podOpen(podSongs("Favorites", lib.tracks.filter(function(t, i) { return Number(r[i]) == 5; }), true)); }}
 				]));
@@ -4620,7 +4633,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* The rows of the home page, all made from the library: {title, over, artist, list, kind} */
 	function getHome() {
 		if(homeParts) return homeParts;
-		var lib = getLibrary(), made = getMixes().slice(), byKey = {}, seen = {}, last = [], rows = [], newest = lib.albums.slice().sort(function(a, b) { return a.added > b.added ? -1 : a.added < b.added ? 1 : 0; });
+		var lib = getLibrary(), made = getMixes().slice(), byKey = {}, seen = {}, last = [], rows = [], newest = lib.albums.slice().sort(newer);
 		lib.albums.forEach(function(a) { byKey[a.key] = a; });
 		var recentTracks = recentRows();
 		recentTracks.forEach(function(t) { var a = byKey[albumId(t)]; if(a && !seen[a.key]) { seen[a.key] = true; last.push(a); } });
@@ -7235,7 +7248,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		homeTab = name;
 		if(page && page.source.type == "home") { pageScroll.jump(0); window.Repaint(); } else showHome();
 	}
-	function openNewest() { openShelf({title: "Recently added", list: getLibrary().albums.slice().sort(function(a, b) { return a.added > b.added ? -1 : a.added < b.added ? 1 : 0; }).slice(0, 120)}); }
+	function openNewest() { openShelf({title: "Recently added", list: getLibrary().albums.slice().sort(newer).slice(0, 120)}); }
 	function openSongs() { openPage(allSongs()); }
 	function createMenu(x, y) {
 		var smart = smartItems().slice(1).map(function(i) { return {label: i.title, run: i.run}; });
@@ -7284,7 +7297,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function atHome(name) { return !!page && !page.query && page.source.type == "home" && homeTab == name; }
 	function sidePlaylists(rows, indent) {
 		var playing = fb.IsPlaying ? plman.PlayingPlaylist : -1;
-		sorted(playlists()).forEach(function(e) { rows.push({e: e, label: e.name, indent: indent, icon: plman.IsAutoPlaylist(e.index) ? "gear" : "song", on: !!page && !page.query && page.source.key == e.key, live: e.index == playing, run: function() { openPage(e); }, dbl: function() { playEntry(e); }, menu: function(x, y) { entryMenu(e, x, y); }}); });
+		sorted(playlists(), "playlists").forEach(function(e) { rows.push({e: e, label: e.name, indent: indent, icon: plman.IsAutoPlaylist(e.index) ? "gear" : "song", on: !!page && !page.query && page.source.key == e.key, live: e.index == playing, run: function() { openPage(e); }, dbl: function() { playEntry(e); }, menu: function(x, y) { entryMenu(e, x, y); }}); });
 	}
 	function drawSide(gr) {
 		var d = self.drawer, slim = d.w < px(140);
@@ -7814,7 +7827,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function topPicks(home) {
 		if(home.picks) return home.picks;
-		var of = function(t) { return (home.rows.filter(function(r) { return t.test(r.title); })[0] || {list: []}).list; }, a = of(/^For /), b = getLibrary().albums.slice().sort(function(p, q) { return p.added > q.added ? -1 : p.added < q.added ? 1 : 0; }), c = of(/top artists/), d = of(/top mixes/), out = [], put = function(e, over) { if(e && !out.some(function(o) { return o.e.key == e.key; })) out.push({e: e, over: over}); };
+		var of = function(t) { return (home.rows.filter(function(r) { return t.test(r.title); })[0] || {list: []}).list; }, a = of(/^For /), b = getLibrary().albums.slice().sort(newer), c = of(/top artists/), d = of(/top mixes/), out = [], put = function(e, over) { if(e && !out.some(function(o) { return o.e.key == e.key; })) out.push({e: e, over: over}); };
 		put(a[0], home.rows[0] ? home.rows[0].title : "Made for You"); put(b[0], "New in Your Library"); if(c[0]) put(c[0], "Featuring " + c[0].artist.name); put(d[0], "Made for You"); put(a[1], "Made for You"); put(b[1], "New in Your Library"); put(d[1], "Made for You");
 		return home.picks = out;
 	}
@@ -8862,7 +8875,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 43, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 44, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}

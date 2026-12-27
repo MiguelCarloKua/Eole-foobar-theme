@@ -1,7 +1,7 @@
 {
-	"version": 43,
-	"file": "eole-new-look-43.zip",
-	"size": 916504,
-	"sha256": "6b683c6ffbbc9c1dc705d77b7c72ce0b9feca98ee27e4a8523159b0ed8e9eb04",
-	"note": "both iTunes looks redesigned"
+	"version": 44,
+	"file": "eole-new-look-44.zip",
+	"size": 916853,
+	"sha256": "6c7e5d068298140f8c0e5a8ce314fc3114d95153e56eb2419dca07d8c066e4a8",
+	"note": "sorting in the library works"
 }
