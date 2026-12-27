@@ -6,11 +6,11 @@ var EoleLayout = {
     // Rounded panels with a gap between them: drawer, main view and right panel.
     frame: function (w, h, top, controls, s) {
         if (s.skin) { // another arrangement, see EoleShell.skin
-            var from = s.skin.top + (s.banner_px || 0), high = Math.max(0, h - from - s.skin.foot);
+            var g = s.skin.gap, from = s.skin.top + (s.banner_px || 0), high = Math.max(0, h - from - s.skin.foot), left = s.drawer_px ? s.drawer_px + 2 * g : 0, right = s.right_px ? s.right_px + 2 * g : 0;
             return {
-                drawer: { x: 0, y: s.skin.side ? 0 : from, w: s.drawer_px, h: s.skin.side ? h : high },
-                main: { x: s.drawer_px, y: from, w: Math.max(0, w - s.drawer_px - s.right_px), h: high },
-                right: { x: w - s.right_px, y: from, w: s.right_px, h: high }
+                drawer: { x: g, y: s.skin.side ? g : from, w: s.drawer_px, h: s.skin.side ? h - 2 * g : high },
+                main: { x: left, y: from, w: Math.max(0, w - left - right), h: high },
+                right: { x: w - s.right_px - g, y: from, w: s.right_px, h: high - g }
             };
         }
         top += s.banner_px || 0;
@@ -201,7 +201,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
             s.filters_panel_ratio = playlistSplitter.ratio;
         if (sidebarCoverMetrics) s.sidebar_cover_metrics = sidebarCoverMetrics;
         if (shell) {
-            s.full_lyrics = s.layout_state === 0 && (shell.fullLyrics() || shell.compactOn());
+            s.full_lyrics = s.layout_state === 0 && (shell.fullLyrics() && !shell.immersive() || shell.compactOn());
             s.skin = s.layout_state === 0 && !s.full_lyrics ? shell.skin() : (shell.skin(), null);
             s.edge_px = s.layout_state === 0 && !s.skin && shell.filled() ? EoleScaling.scale(4) : 0; // room for the mouse to take the lower edge
             s.nav_px = s.layout_state === 0 && !s.full_lyrics ? shell.navHeight() : 0;
@@ -209,7 +209,8 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
             s.page_open = shell.sheetOpen() || shell.pageOpen() || shell.modalOpen(); // both need the space of the main view
             s.right_px = s.full_lyrics ? 0 : shell.rightWidth(window.Width);
             s.gap = s.layout_state === 0 && !s.full_lyrics ? EoleScaling.scale(8) : 0;
-            s.banner_px = s.gap ? shell.bannerHeight() : 0; // a new version is announced between the title bar and the panels
+            if (s.skin && s.skin.all) s.drawer_px = s.right_px = 0; // the player takes the whole window
+            s.banner_px = s.gap && !(s.skin && s.skin.all) ? shell.bannerHeight() : 0; // a new version is announced between the title bar and the panels
         }
         return s;
     }

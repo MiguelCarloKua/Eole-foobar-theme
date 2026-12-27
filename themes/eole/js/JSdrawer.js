@@ -26,7 +26,7 @@ function EoleShell(relayout) {
 		return {size: size, normal: gdi.Font(name, size, 0), small: gdi.Font(name, Math.max(8, size - 1), 0), semi: gdi.Font(semi, size + 1, 0),
 			head: gdi.Font(name, Math.round(size * 1.35), 1), title: gdi.Font(name, Math.round(size * 1.75), 1), lyric: gdi.Font(name, Math.round(size * 1.5), 1), sing: gdi.Font(name, Math.round(size * 2.3), 1), singFull: gdi.Font(name, Math.round(size * 3.3), 1), bio: gdi.Font(name, size + 1, 0), big: gdi.Font(name, Math.round(size * 3.2), 1), chip: gdi.Font(semi, size, 0)};
 	}
-	function ownColours() { if(skinNow == "classic") { col.chipOnText = GetGrey(10); } ["page", "frame"].forEach(function(n) { col[n] = EoleColours.get(n, dark); }); col.drawer = EoleColours.get("panel", dark); }
+	function ownColours() { if(skinNow == "classic") col.chipOnText = GetGrey(10); ["page", "frame"].forEach(function(n) { col[n] = EoleColours.get(n, dark); }); col.drawer = EoleColours.get("panel", dark); if(skinNow == "apple") col.frame = col.page; }
 	setColours();
 	setFonts();
 	function plain(text) { return String(text).removeAccents().toLowerCase(); }
@@ -51,7 +51,7 @@ function EoleShell(relayout) {
 		gr.DrawImage(image, ox, oy, W, H, 0, 0, W, H, 0, 255);
 	}
 	function text(gr, value, font, colour, x, y, w, h, align, whole) {
-		if(w <= 0 || seen && (y > seen[1] || y + h < seen[0])) return;
+		if(w <= 0 || bareText || seen && (y > seen[1] || y + h < seen[0])) return;
 		gr.GdiDrawText(value, font, colour, Math.round(x), Math.round(y), Math.round(w), Math.round(h), (align || DT_LEFT) | (whole ? DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX : LINE));
 	}
 	function round(gr, x, y, w, h, r, colour) {
@@ -81,10 +81,12 @@ function EoleShell(relayout) {
 	/* Drawing only what changed. A wish to repaint one panel draws that panel; any other wish, from here, the layout or Windows, draws the
 	   whole window as before. partNow marks which panel the clickable places belong to while they are drawn. */
 	var partNow = "", wanted = {}, whole = true, canSkip = false;
-	function panels() { return {flow: flowing() ? self.flowBox : null, main: self.page || self.lyricsArea, drawer: self.drawer, right: self.right, top: self.skinTop, foot: self.skinFoot}; }
+	function panels() { return {bar: self.skinBar, flow: flowing() ? self.flowBox : null, main: self.page || self.lyricsArea, drawer: self.drawer, right: self.right, top: self.skinTop, foot: self.skinFoot}; }
 	function partOf(area) { var all = panels(); for(var n in all) { var p = all[n]; if(p && area.x >= p.x && area.y >= p.y && area.x + area.w <= p.x + p.w && area.y + area.h <= p.y + p.h) return n; } return ""; }
 	function repaint(area) {
 		if(!area || !(area.w > 0 && area.h > 0)) return;
+		if(area === self.lyricsArea && imm.side && lyricsScroll.timer && immersive()) area = imm.side;
+		if(area !== imm.side) imm.wide = true;
 		var before = whole, part = canSkip ? partOf(area) : "";
 		window.RepaintRect(area.x, area.y, area.w, area.h);
 		if(part) { whole = before; wanted[part] = true; }
@@ -97,7 +99,7 @@ function EoleShell(relayout) {
 	// Panel corners: the content is painted square, then the frame colour goes over the corners.
 	var cornerImage = null, cornerKey = "";
 	function corners(gr, r) {
-		if(skinNow) return; // nothing is round there
+		if(skinNow && !(skinNow == "apple" && r !== self.frame.main)) return; // only what floats is round there
 		var size = glassRadius(), key = size + "|" + col.frame;
 		if(cornerKey != key) {
 			cornerKey = key;
@@ -217,12 +219,13 @@ function EoleShell(relayout) {
 	function paneKind() { return surfaceKind() || (!light && viewOn() && !small.on ? "plain" : ""); } // plain: solid panels, only the main view has a picture
 	function glassOn() { return !!paneKind() && !!glass.raw.page; }
 	function surf(gr, name, x, y, w, h, flat) { // name: frame, page or panel; flat: without the edges of the panels
+		if(name == "panel" && skinNow == "apple" && !shift && sideSurface(gr, x, y, w, h)) return;
 		if(!glassOn()) { gr.FillSolidRect(x, y, w, h, name == "panel" ? col.drawer : col[name]); return; }
 		var W = window.Width, H = window.Height, x2 = Math.min(W, Math.round(x + w)), y2 = Math.min(H, Math.round(y + h));
 		x = Math.max(0, Math.round(x)); y = Math.max(0, Math.round(y));
 		if(x2 <= x || y2 <= y) return;
-		var a = glass.w / W, b = glass.h / H; // another size only while the window is being resized
-		gr.GdiDrawBitmap((glass.baked && glass.resting && !flat ? glass.baked : glass.raw)[name], x, y, x2 - x, y2 - y, Math.round(x * a), Math.round(y * b), Math.max(1, Math.round((x2 - x) * a)), Math.max(1, Math.round((y2 - y) * b)));
+		var a = glass.w / W, b = glass.h / H, ox = shift ? shift[0] : 0, oy = shift ? shift[1] : 0; // another size only while the window is being resized
+		gr.GdiDrawBitmap((glass.baked && glass.resting && !flat ? glass.baked : glass.raw)[name], x, y, x2 - x, y2 - y, Math.round((x + ox) * a), Math.round((y + oy) * b), Math.max(1, Math.round((x2 - x) * a)), Math.max(1, Math.round((y2 - y) * b)));
 	}
 	function solid(hex) { return (0xFF000000 | parseInt(hex, 16)) | 0; }
 	function alpha(colour, part) { return (Math.round(part * 255) * 0x1000000 + (colour & 0xFFFFFF)) | 0; }
@@ -248,7 +251,7 @@ function EoleShell(relayout) {
 			gr.PopClip();
 		}
 	}
-	function glassRadius() { return glassOn() ? px(12) : px(9); }
+	function glassRadius() { return skinNow == "apple" ? px(16) : glassOn() ? px(12) : px(9); }
 	function cardGlass(gr, x, y, w, h, colour) { // a card lying on the glass
 		if(!glassOn()) { round(gr, x, y, w, h, px(8), colour); return; }
 		round(gr, x, y, w, h, px(10), alpha(colour, dark ? 0.42 : 0.8));
@@ -289,7 +292,7 @@ function EoleShell(relayout) {
 	}
 	function paneRects() {
 		if(small.on) return [["panel", {x: 0, y: 0, w: window.Width, h: window.Height}, px(8)]];
-		var out = [["page", self.frame.main, px(12)]];
+		var out = skinNow == "apple" ? [] : [["page", self.frame.main, px(12)]];
 		if(self.drawer && !sheet) out.push(["panel", self.drawer, px(12)]);
 		if(self.right && !sheet) out.push(["panel", self.right, px(12)]);
 		return out;
@@ -961,7 +964,7 @@ function EoleShell(relayout) {
 		if(scroller.max <= 0) return;
 		var gap = px(area == "right" || area == "drawer" ? 4 : 10), box = {x: whole.x, y: whole.y + gap, w: whole.w, h: whole.h - gap - px(10)};
 		if(box.h < px(40)) return;
-		if(skinNow == "classic" && area != "right") { // a trough with a blue drop in it
+		if(skinNow == "classic" && (area == "page" || area == "drawer")) { // a trough with a blue drop in it
 			var bw = px(area == "drawer" ? 13 : 16), bx = whole.x + whole.w - bw - (area == "drawer" ? 1 : 0), bh = Math.max(px(34), Math.round(whole.h * whole.h / (whole.h + scroller.max))), by = whole.y + Math.round((whole.h - bh) * scroller.pos / scroller.max), full1 = {x: whole.x, y: whole.y, w: whole.w, h: whole.h};
 			zone("bar-" + area, bx, whole.y, bw, whole.h, null, {cursor: IDC_ARROW, down: function() { drag = {type: "scroll", scroller: scroller, area: area, box: full1, h: bh, grab: mouse.y >= by && mouse.y < by + bh ? mouse.y - by : bh / 2}; dragScroll(); }});
 			gr.FillGradRect(bx, whole.y, bw, whole.h, 0, dark ? GetGrey(30) : GetGrey(206), dark ? GetGrey(52) : GetGrey(246), 1);
@@ -1645,6 +1648,7 @@ function EoleShell(relayout) {
 	}
 	/* ---------- pages ---------- */
 	var page = null, pageScroll = new Scroller();
+	pageScroll.limit = function(max) { Scroller.prototype.limit.call(this, self.skinBar ? max + px(80) : max); };
 	var sorts = {
 		title: function(t) { return plain(t.title); }, album: function(t) { return plain(t.album); },
 		added: function(t) { return t.added; }, length: function(t) { return t.length; }, artist: function(t) { return plain(t.artist); }, genre: function(t) { return plain(t.genre); }
@@ -2451,7 +2455,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		return true;
 	}
 	function repaintLyrics() { if(small.on) { window.Repaint(); return; } if(rightView == "now") repaint(self.right); repaint(self.lyricsArea); }
-	function lyricsWanted() { return small.on ? small.list && small.view == "lyrics" : rightView == "now" && self.right || self.lyricsArea; }
+	function lyricsWanted() { return small.on ? small.list && small.view == "lyrics" || small.lcd && smallKind() == "classic" : rightView == "now" && self.right || self.lyricsArea; }
 	// Some sources of the lyrics component put a Chinese translation under every line. It goes when the song itself is not Asian.
 	var ASIAN = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 	function withoutTranslation(value) {
@@ -2536,6 +2540,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	var otherView = 0, pageBehind = null, restoring = false;
 	function toggleLyrics(open) {
 		if(open === !!self.lyricsArea) return;
+		if(open === false || !self.lyricsArea) setTimeout(function() { if(!self.lyricsArea) imm.off = false; }, 300);
 		if(karaokeOn) setTimeout(karaokeAway, 1500);
 		endMotion();
 		setFull(false);
@@ -2613,6 +2618,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		relayout();
 	}
 	function moveSpectrum() {
+		if(immersive()) { clearInterval(spectrumTimer); spectrumTimer = 0; listen(false); return; }
 		if(full && !self.fullLyrics()) { window.NotifyOthers("eole_caption", 0); relayout(); return; }
 		if(!full && (backdrop == "off" || !self.lyricsArea || small.on)) { clearInterval(spectrumTimer); spectrumTimer = 0; listen(false); return; }
 		if(fb.IsPlaying && !fb.IsPaused) soundUntil = Date.now() + 1500; // the bars sink for a moment after the music stops
@@ -3382,9 +3388,10 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(!r) return;
 		var pad = px(16), headH = px(50), x = r.x + pad, w = r.w - 2 * pad - px(4), box = {x: r.x, y: r.y + headH, w: r.w, h: r.h - headH}, top = box.y + px(4) - Math.round(rightScroll.pos);
 		if(glassOn()) surf(gr, "panel", r.x, r.y, r.w, r.h);
+		else if(skinNow == "apple") surf(gr, "panel", r.x, r.y, r.w, r.h);
 		else if(skinNow) { gr.FillSolidRect(r.x, r.y, r.w, r.h, col.drawer); gr.FillSolidRect(r.x, r.y, 1, r.h, col.line); }
 		else { round(gr, r.x, r.y, r.w, r.h, px(9), col.drawer); gr.FillSolidRect(r.x, r.y + px(9), r.w, Math.max(0, r.h - px(18)), col.drawer); }
-		zones = zones.filter(function(z) { return z.x < r.x - px(9); }); // nothing of the page reaches in here
+		zones = zones.filter(function(z) { return z.x < r.x - px(9) || z.part == "top"; }); // nothing of the page reaches in here
 		var bottom = (shownView() == "now" ? drawNow : drawQueueRows)(gr, r, box, x, w, top);
 		rightScroll.limit(bottom + Math.round(rightScroll.pos) + px(10) - box.y - box.h);
 		surf(gr, "panel", r.x, r.y, r.w, headH);
@@ -3533,11 +3540,11 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		else { var by = Math.min(r.w - least, win.X + x - r.at); win.Move(r.x + by, r.y, r.w - by, r.h); }
 	}
 	/* ---------- compact player: a small window of its own, square or long, with the queue on demand ---------- */
-	var small = {on: window.GetProperty("COMPACT on", false), shape: window.GetProperty("COMPACT shape", "square"), list: false, view: window.GetProperty("COMPACT view", "queue"), base: 0, shuffle: plman.PlaybackOrder >= 3, repeat: 0, timer: 0, heart: null, tip: null, tipTimer: 0};
+	var small = {lcd: window.GetProperty("COMPACT lcd", false), loud: 0, on: window.GetProperty("COMPACT on", false), shape: window.GetProperty("COMPACT shape", "square"), list: false, view: window.GetProperty("COMPACT view", "queue"), base: 0, shuffle: plman.PlaybackOrder >= 3, repeat: 0, timer: 0, heart: null, tip: null, tipTimer: 0};
 	var smallScroll = new Scroller(), ratingOf = fb.TitleFormat("$if2(" + (globalProperties.use_ratings_file_tags ? "$meta(rating)" : "%rating%") + ",0)");
 	this.compactList = null;
 	this.compactOn = function() { return small.on; };
-	function smallPlace() { return small.shape == "long" ? "COMPACT place long" : small.shape == "pod" ? "COMPACT place pod" : "COMPACT place"; }
+	function smallPlace() { if(smallKind()) return "COMPACT place " + smallKind(); return small.shape == "long" ? "COMPACT place long" : small.shape == "pod" ? "COMPACT place pod" : "COMPACT place"; }
 	function limits() {
 		try {
 			fb.Window.MinSize = true;
@@ -3557,7 +3564,9 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function smallRect(shape, x, y) {
 		fitting = Date.now() + 500;
 		small.shape = shape;
-		var frame = Math.max(0, fb.Window.Height - window.Height), r = rectOf(smallPlace()) || (shape == "long" ? {w: px(440), h: px(184) + frame} : shape == "pod" ? {w: px(300), h: px(496) + frame} : {w: px(330), h: px(498) + frame});
+		var kind = smallKind();
+		if(kind) small.shape = shape = kind == "classic" ? "long" : "square";
+		var frame = Math.max(0, fb.Window.Height - window.Height), r = rectOf(smallPlace()) || (kind == "classic" ? {w: px(560), h: px(96) + frame} : kind ? {w: px(330), h: px(428) + frame} : shape == "long" ? {w: px(440), h: px(184) + frame} : shape == "pod" ? {w: px(300), h: px(496) + frame} : {w: px(330), h: px(498) + frame});
 		return {x: x === undefined ? r.x : x, y: y === undefined ? r.y : y, w: Math.max(r.w, px(shape == "long" ? 300 : 230)), h: Math.max(r.h, px(shape == "long" ? 84 : 250))};
 	}
 	function setCompact(on) {
@@ -3599,6 +3608,11 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		relayout();
 		if(list && shape != "pod") setTimeout(function() { setSmallList(true); }, 60); else window.SetProperty("COMPACT list", 0);
 	}
+	setTimeout(function() { // the theme was changed while the other player was open
+		if(!small.on || smallKind() != "classic" || small.list || window.Height < window.Width * 0.4) return;
+		var win = fb.Window, frame = Math.max(0, win.Height - window.Height);
+		win.Move(win.X, win.Y, px(560), px(96) + frame);
+	}, 600);
 	function setSmallPane(view) { // the same place shows the queue or the lyrics
 		if(small.list && small.view == view) { setSmallList(false); return; }
 		small.view = view;
@@ -3750,6 +3764,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function drawCompact(gr) { // everything grows and shrinks with the window, and its proportions decide the shape
 		if(small.shape == "pod" && !WHEEL_PLAYER) small.shape = "square";
 		if(small.shape == "pod") { small.list = false; self.compactList = null; try { drawPod(gr); } catch(e) { console.log("Eole wheel player: " + e); pod.stack = []; setTimeout(function() { setShape("square"); }, 50); } return; }
+		if(smallKind()) { drawSmallSkin(gr, smallKind()); return; }
 		var W = window.Width, H = window.Height, one = EoleScaling.scale(100) / 100, usual = fonts;
 		if(Date.now() > fitting && !small.list && W > 0 && H > 0) {
 			var fits = W / H > 1.35 ? "long" : "square";
@@ -4062,12 +4077,14 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		m.CheckMenuItem(11, karaokeOn);
 		}
 		if(nowPlaying) m.AppendMenuItem(MF_STRING, 7, heart ? "Remove from favorites" : "Add to favorites");
+		if(!smallKind()) {
 		m.AppendMenuSeparator();
 		m.AppendMenuItem(MF_STRING, 1, "Square player");
 		m.AppendMenuItem(MF_STRING, 2, "Long player");
 		if(WHEEL_PLAYER) m.AppendMenuItem(MF_STRING, 8, "Click wheel player");
 		m.CheckMenuRadioItem(1, 2, long ? 2 : 1);
 		if(small.shape == "pod") { m.CheckMenuItem(1, false); m.CheckMenuItem(2, false); m.CheckMenuItem(8, true); }
+		}
 		m.AppendMenuSeparator();
 		m.AppendMenuItem(MF_STRING, 9, "Shuffle");
 		m.CheckMenuItem(9, small.shuffle);
@@ -7038,7 +7055,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(!live) flow.sheet.ReleaseGraphics(g);
 	}
 	function drawFlow(gr, p, x, y, w) { // the stage; what moves is in drawFlowStage
-		var h = Math.round(p.y + p.h - px(24) - y), list = page.source.list, back = dark ? RGB(8, 8, 10) : GetGrey(255);
+		var h = Math.round(p.y + p.h - px(24) - (self.skinBar ? px(64) : 0) - y), list = page.source.list, back = dark ? RGB(8, 8, 10) : GetGrey(255);
 		x = Math.round(x); y = Math.round(y); w = Math.round(w);
 		if(flow.of !== list) { flow.of = list; flow.open = null; var here = nowPlaying ? albumId(nowPlaying) : "", start = 0; list.forEach(function(e, i) { if(e.key == here) start = i; }); flow.at = flow.to = start; }
 		flow.to = Math.min(flow.to, list.length - 1);
@@ -7126,6 +7143,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	}
 	function onAccent() { return ((GREEN >> 16 & 255) * 299 + (GREEN >> 8 & 255) * 587 + (GREEN & 255) * 114) / 1000 > 135 ? GetGrey(0) : GetGrey(255); } // black or white, what can be read on it
 	setTimeout(function() { if(!page && !small.on && otherView == 0 && !self.lyricsArea) showHome(); }, 1);
+	setTimeout(function() { if(immersive() && self.lyricsArea && !fb.IsPlaying) { toggleLyrics(false); if(!page) showHome(); } }, 400); // nothing to show there after a start
 
 	/* ---------- layouts: the whole window in another arrangement ----------
 	   "apple" follows the Music app of today: a sidebar as high as the window, the player on top of the page. "classic" follows the iTunes
@@ -7134,21 +7152,27 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	   player and the full-screen lyrics keep their own arrangement. */
 	var skinNow = "", classic = {view: window.GetProperty("CLASSIC view", "list"), of: null, albums: [], first: {}, size: ""}, sideOpen = {library: true, playlists: true};
 	this.skin = function() { // asked by the layout before it places anything
-		var want = !small.on && !full && window.Width >= px(760) && window.Height >= px(420) ? EoleColours.own.layout : "";
+		var layout = EoleColours.own.layout, all = immersive(), want = all ? "apple" : !small.on && !full && window.Width >= px(760) && window.Height >= px(420) ? layout : "";
 		if(want != "apple" && want != "classic") want = "";
-		if(want != skinNow) { skinNow = want; sprites = new Map(); spriteBytes = 0; flow.tile = ""; flow.key = ""; setFonts(); window.NotifyOthers("eole_skin", want); if(!want) window.NotifyOthers("eole_caption", 0); if(want && sheet) sheet = ""; }
-		return want ? {name: want, top: px(want == "apple" ? 68 : 82), foot: want == "apple" ? 0 : px(34), side: want == "apple"} : null;
+		if(want != skinNow) { skinNow = want; sprites = new Map(); spriteBytes = 0; flow.tile = ""; flow.key = ""; sides = {}; setFonts(); setColours(); window.NotifyOthers("eole_skin", want); if(!want && !full) window.NotifyOthers("eole_caption", 0); if(want && sheet) sheet = ""; }
+		if(all) return {name: want, all: true, top: 0, foot: 0, side: true, gap: 0};
+		return want ? {name: want, top: px(want == "apple" ? 42 : 82), foot: want == "apple" ? 0 : px(34), side: want == "apple", gap: want == "apple" ? px(8) : 0} : null;
 	};
 	function placeSkin(frame) { // the parts around the page
-		self.skinTop = self.skinFoot = null;
-		if(!skinNow || !frame) return;
-		var left = skinNow == "apple" ? frame.main.x : 0, foot = frame.main.y + frame.main.h;
-		self.skinTop = {x: left, y: 0, w: window.Width - left, h: px(skinNow == "apple" ? 68 : 82)};
-		if(skinNow == "classic") self.skinFoot = {x: 0, y: foot, w: window.Width, h: window.Height - foot};
+		self.skinTop = self.skinFoot = self.skinBar = self.skinPill = null;
+		if(!skinNow || !frame || immersive()) return;
+		var m = frame.main, foot = m.y + m.h;
+		if(skinNow == "classic") { self.skinTop = {x: 0, y: 0, w: window.Width, h: px(82)}; self.skinFoot = {x: 0, y: foot, w: window.Width, h: window.Height - foot}; }
+		else {
+			self.skinTop = {x: m.x, y: 0, w: window.Width - m.x, h: px(42)};
+			var w = Math.round(Math.min(px(980), m.w - px(48))), h = px(60);
+			self.skinPill = {x: Math.round(m.x + (m.w - w) / 2), y: foot - h - px(14), w: w, h: h};
+			self.skinBar = {x: self.skinPill.x - px(10), y: self.skinPill.y - px(10), w: w + px(20), h: h + px(24)};
+		}
 		if(!page && !self.lyricsArea && !sheet) setTimeout(function() { if(skinNow && !page && !self.lyricsArea && !sheet) showHome(); }, 0);
 	}
-	setInterval(function() { if(skinNow && self.skinTop && fb.IsPlaying && !fb.IsPaused && !fb.Window.IsMinimized && !(drag && drag.type == "seek")) repaint(self.skinTop); }, 500);
-	function skinSoon() { if(skinNow) { repaint(self.skinTop); repaint(self.skinFoot); } }
+	setInterval(function() { if(skinNow && self.skinTop && fb.IsPlaying && !fb.IsPaused && !fb.Window.IsMinimized && !(drag && drag.type == "seek")) repaint(self.skinBar || self.skinTop); }, 500);
+	function skinSoon() { if(skinNow) { if(immersive()) window.Repaint(); repaint(self.skinTop); repaint(self.skinFoot); repaint(self.skinBar); } }
 	this.skinSoon = skinSoon;
 	/* A filled shape with a vertical run of colours, made once. */
 	function shape(gr, x, y, w, h, r, top, bottom, edge, middle) {
@@ -7219,6 +7243,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			else if(kind == "mic") { g.DrawEllipse(X + 8.6 * k, Y + 1.2 * k, 6 * k, 6 * k, t, ink); l(8.8, 5.2, 1.6, 13); l(1.6, 13, 3, 14.4); l(3, 14.4, 10.8, 7.2); }
 			else if(kind == "album") { g.DrawRoundRect(X + 2 * k, Y + 4.5 * k, 12 * k, 10.5 * k, 2 * k, 2 * k, t, ink); l(4, 2.4, 12, 2.4); }
 			else if(kind == "dj") { g.DrawEllipse(X + 1.5 * k, Y + 1.5 * k, 13 * k, 13 * k, 2.4 * k, ink); g.FillEllipse(X + 6 * k, Y + 6 * k, 4 * k, 4 * k, ink); }
+			else if(kind == "mini") { g.DrawRoundRect(X + 1 * k, Y + 2.5 * k, 14 * k, 11 * k, 2 * k, 2 * k, t, ink); g.FillRoundRect(X + 7.6 * k, Y + 7.6 * k, 5.6 * k, 4 * k, 1 * k, 1 * k, ink); }
 			else if(kind == "gear") { g.DrawEllipse(X + 4.4 * k, Y + 4.4 * k, 7.2 * k, 7.2 * k, 1.8 * k, ink); for(var n = 0; n < 8; n++) { var c = Math.cos(n * Math.PI / 4), q = Math.sin(n * Math.PI / 4); l(8 + 4.4 * c, 8 + 4.4 * q, 8 + 7 * c, 8 + 7 * q); } }
 			g.SetSmoothingMode(0);
 		});
@@ -7232,7 +7257,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		var d = self.drawer, slim = d.w < px(140);
 		if(skinNow == "classic") { gr.FillSolidRect(d.x, d.y, d.w, d.h, col.drawer); } else surf(gr, "panel", d.x, d.y, d.w, d.h);
 		if(skinNow == "apple") drawAppleSide(gr, d, slim); else drawClassicSide(gr, d, slim);
-		gr.FillSolidRect(d.x + d.w - 1, d.y, 1, d.h, skinNow == "classic" ? GetGrey(dark ? 20 : 130) : col.line);
+		if(skinNow == "classic") gr.FillSolidRect(d.x + d.w - 1, d.y, 1, d.h, GetGrey(dark ? 20 : 130));
 		if(drawer_state.isEqual(2) && !slim) zone("d-edge", d.x + d.w - px(4), d.y, px(8), d.h, null, {cursor: IDC_SIZEWE, down: function() { drag = {type: "edge", offset: d.w - mouse.x, width: d.w}; }});
 	}
 	/* ---------- the Music app of today ---------- */
@@ -7299,52 +7324,443 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(shown || seek.active) { text(gr, shown, fonts.normal, col.text, tx, y, tw + px(6), h); if(seek.active && caretOn) gr.FillSolidRect(tx + gr.CalcTextWidth(shown.replace(/ $/, "\u00a0"), fonts.normal) + 1, cy - px(8), Math.max(1, px(1)), px(16), col.text); }
 		else text(gr, "Search", fonts.normal, col.sub, tx, y, tw, h);
 	}
+	/* ---------- Liquid Glass ----------
+	   As in Music on the Mac of 2025: only what floats above the page is made of glass, the sidebars and the player, never the page
+	   itself, and there is always enough of a tint to read on it. The player shows what lies under it at this moment, blurred and bent
+	   at its rim. The sidebars show the page next to them as in a mirror, very soft. Lightweight mode has plain surfaces instead. */
+	var lens = {key: "", map: null, stamp: 0, kept: null}, sides = {}, sideTimer = 0;
+	/* The page is drawn once more, moved so that this part of it begins at 0, 0 of a picture just as large: every line of text copies
+	   the whole picture it is written into, so it has to be small. bare: without any text, where all is blurred away anyway. */
+	var shift = null, bareText = false;
+	function pageBelow(r, bare) {
+		var W = window.Width, H = window.Height, x = Math.max(0, Math.round(r.x)), y = Math.max(0, Math.round(r.y)), w = Math.min(W, Math.round(r.x + r.w)) - x, h = Math.min(H, Math.round(r.y + r.h)) - y;
+		if(w < 4 || h < 4) return null;
+		var kept = [zones, coverQueue, photoQueue, partNow, seen, self.page, self.lyricsArea, self.flowBox, grid.body, grid.places], sheet1 = gdi.CreateImage(w, h), g = sheet1.GetGraphics(), move = function(b) { return b && {x: b.x - x, y: b.y - y, w: b.w, h: b.h}; };
+		zones = []; coverQueue = []; photoQueue = [];
+		shift = [x, y]; bareText = !!bare; seen = [0, h];
+		self.page = move(self.page); self.lyricsArea = move(self.lyricsArea);
+		try {
+			surf(g, "page", 0, 0, w, h);
+			if(self.page) drawPage(g); else if(self.lyricsArea) drawLyricsView(g);
+		} catch(e) { console.log("Eole glass: " + e); } finally {
+			sheet1.ReleaseGraphics(g);
+			shift = null; bareText = false;
+			zones = kept[0]; coverQueue = kept[1]; photoQueue = kept[2]; partNow = kept[3]; seen = kept[4]; self.page = kept[5]; self.lyricsArea = kept[6]; self.flowBox = kept[7]; grid.body = kept[8]; grid.places = kept[9];
+		}
+		return {image: sheet1, x: x, y: y, w: w, h: h};
+	}
+	function pixels(image) { var d = image.GetPixelData("bgra32"); return new Uint8Array(d.buffer || d, d.byteOffset || 0, image.Width * image.Height * 4); }
+	function lensMap(w, h, corner, hem) { // where every point of the glass looks at, how sharp it is there, its light and its coverage
+		var key = [w, h, corner, hem, dark].join();
+		if(lens.key == key) return lens.map;
+		var n = w * h, from = new Int32Array(n), sharp = new Uint8Array(n), light1 = new Int16Array(n), cut = new Uint8Array(n), band = px(17), pull = hem - 2, sw = w + 2 * hem, at = 0;
+		for(var y = 0; y < h; y++) for(var x = 0; x < w; x++, at++) {
+			var gx = x + 0.5, gy = y + 0.5, cx = gx < corner ? corner : gx > w - corner ? w - corner : gx, cy = gy < corner ? corner : gy > h - corner ? h - corner : gy, nx = gx - cx, ny = gy - cy, d, len = Math.sqrt(nx * nx + ny * ny);
+			if(len > 0.01) { d = corner - len; nx /= len; ny /= len; } else { d = Math.min(gx, gy, w - gx, h - gy); nx = d == gx ? -1 : d == w - gx ? 1 : 0; ny = nx ? 0 : d == gy ? -1 : 1; }
+			cut[at] = d <= -0.5 ? 0 : d >= 0.5 ? 255 : Math.round((d + 0.5) * 255);
+			var t = d >= band ? 0 : d < 0 ? 1 : 1 - d / band, bend = t * t * pull * t, lit = -(nx * 0.5 + ny * 0.86), shine = (lit > 0 ? lit * lit * 0.95 : lit * lit * 0.45) + 0.12, edge = d < 1.6 ? 1 : d < 2.6 ? 0.4 : 0;
+			var px0 = Math.max(0, Math.min(sw - 1, Math.round(x + hem + nx * bend))), py0 = Math.max(0, Math.min(h + 2 * hem - 1, Math.round(y + hem + ny * bend)));
+			from[at] = (py0 * sw + px0) * 4;
+			sharp[at] = Math.round(t * 150);
+			light1[at] = Math.round(edge * shine * (dark ? 120 : 200) + t * t * shine * (dark ? 26 : 40));
+		}
+		lens.key = key;
+		return lens.map = {from: from, sharp: sharp, light: light1, cut: cut};
+	}
+	function glassPill(gr, b, alone) { // the capsule of the player. alone: only this part is painted, so the page around it comes first
+		var hem = px(20), key = [b.x, b.y, b.w, b.h, dark, lens.stamp, light].join(), kept = alone && lens.kept && lens.kept.key == key ? lens.kept : null; // as long as the page is the same, its glass is too
+		if(light) { if(alone) { var bare1 = pageBelow(self.skinBar); if(bare1) gr.GdiDrawBitmap(bare1.image.CreateRawBitmap(), bare1.x, bare1.y, bare1.w, bare1.h, 0, 0, bare1.w, bare1.h); } round(gr, b.x - 1, b.y - 1, b.w + 2, b.h + 2, b.h / 2 + 1, dark ? GetGrey(70) : GetGrey(206)); round(gr, b.x, b.y, b.w, b.h, b.h / 2, dark ? GetGrey(46) : GetGrey(252)); return; }
+		var below = kept ? kept.below : pageBelow({x: b.x - hem, y: b.y - hem, w: b.w + 2 * hem, h: b.h + 2 * hem});
+		if(!below) return;
+		if(alone) { if(!below.raw) below.raw = below.image.CreateRawBitmap(); gr.GdiDrawBitmap(below.raw, below.x, below.y, below.w, below.h, 0, 0, below.w, below.h); } // letters have no coverage of their own in such a picture, copied as it is they are right
+		if(kept) { softShadow(gr, b, b.h / 2, px(9), dark ? 0.5 : 0.17); gr.DrawImage(kept.image, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h, 0, 255); return; }
+		var around = below;
+		if(below.w != b.w + 2 * hem || below.h != b.h + 2 * hem) { // at the end of the window
+			var full1 = gdi.CreateImage(b.w + 2 * hem, b.h + 2 * hem), fg = full1.GetGraphics();
+			fg.FillSolidRect(0, 0, full1.Width, full1.Height, col.page); fg.DrawImage(below.image, below.x - (b.x - hem), below.y - (b.y - hem), below.w, below.h, 0, 0, below.w, below.h, 0, 255);
+			full1.ReleaseGraphics(fg); below = {image: full1};
+		}
+		var clear1 = pixels(below.image), soft1 = below.image.Clone(0, 0, below.image.Width, below.image.Height);
+		soft1.StackBlur(px(11));
+		var soft = pixels(soft1), map = lensMap(b.w, b.h, b.h / 2, hem), n = b.w * b.h, out = new Uint8Array(n * 4), tone = dark ? 40 : 250, keep = dark ? 0.4 : 0.42, veil = tone * (1 - keep);
+		for(var i = 0, o = 0; i < n; i++, o += 4) {
+			if(!map.cut[i]) continue;
+			var s = map.from[i], k = map.sharp[i] / 255, l = map.light[i], B = soft[s] + (clear1[s] - soft[s]) * k, G = soft[s + 1] + (clear1[s + 1] - soft[s + 1]) * k, R = soft[s + 2] + (clear1[s + 2] - soft[s + 2]) * k, m = B * 0.11 + G * 0.59 + R * 0.3;
+			B = (m + (B - m) * 1.5) * keep + veil + l; G = (m + (G - m) * 1.5) * keep + veil + l; R = (m + (R - m) * 1.5) * keep + veil + l; // glass makes colours stronger
+			out[o] = B < 0 ? 0 : B > 255 ? 255 : B; out[o + 1] = G < 0 ? 0 : G > 255 ? 255 : G; out[o + 2] = R < 0 ? 0 : R > 255 ? 255 : R; out[o + 3] = map.cut[i];
+		}
+		softShadow(gr, b, b.h / 2, px(9), dark ? 0.5 : 0.17);
+		var made = gdi.CreateImageFromPixelData(out, b.w, b.h, "bgra32");
+		gr.DrawImage(made, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h, 0, 255);
+		lens.kept = {key: key, below: around, image: made};
+	}
+	function softShadow(gr, r, corner, far, strength) {
+		sprite(gr, ["sh", r.w, r.h, corner, far, strength].join(), r.x - far, r.y - far, r.w + 2 * far, r.h + 2 * far + px(3), function(g, x, y) {
+			g.SetSmoothingMode(2);
+			for(var i = far; i > 0; i--) { var c = Math.max(1, Math.min(corner + i, Math.floor((r.h + 2 * i - 1) / 2) - 1, Math.floor((r.w + 2 * i - 1) / 2) - 1)); g.DrawRoundRect(x + far - i, y + far - i + px(2), r.w + 2 * i - 1, r.h + 2 * i - 1, c, c, 1.7, alpha(0, strength * Math.pow(1 - i / (far + 1), 2))); }
+			g.SetSmoothingMode(0);
+		});
+	}
+	function sidePane(which) { // the mirrored page behind a sidebar, made again when the page rests
+		var r = self[which], m = self.frame && self.frame.main;
+		if(light || !r || !m || r.w < px(40) || r.h < px(40)) return null;
+		var state = [page ? (page.query || "") + page.source.type + (page.source.key || page.source.name) + homeTab : "none", Math.round(pageScroll.pos), page && page.rows ? page.rows.length : 0, m.x, m.w].join("|"), size = [r.w, r.h, dark, col.drawer, col.page, GREEN].join(), s = sides[which];
+		if(s && s.size == size && s.state == state) return s;
+		if(s && s.size == size) { // it follows a moment later
+			if(!sideTimer) sideTimer = setTimeout(function() { sideTimer = 0; ["drawer", "right"].forEach(function(n) { if(self[n] && skinNow == "apple") { makeSide(n); repaint(self[n]); } }); }, 160);
+			return s;
+		}
+		return makeSide(which);
+	}
+	function makeSide(which) {
+		var r = self[which], m = self.frame && self.frame.main;
+		if(!r || !m) return null;
+		var state = [page ? (page.query || "") + page.source.type + (page.source.key || page.source.name) + homeTab : "none", Math.round(pageScroll.pos), page && page.rows ? page.rows.length : 0, m.x, m.w].join("|"), size = [r.w, r.h, dark, col.drawer, col.page, GREEN].join();
+		var look = Math.min(m.w, Math.max(px(120), Math.round(r.w * 1.1))), below = pageBelow({x: which == "drawer" ? m.x : m.x + m.w - look, y: m.y, w: look, h: m.h}, true), w = Math.max(4, Math.ceil(r.w / 8)), h = Math.max(4, Math.ceil(r.h / 8)), tiny = gdi.CreateImage(w, h), g = tiny.GetGraphics();
+		g.FillSolidRect(0, 0, w, h, col.page);
+		if(below) { g.SetInterpolationMode(7); below.image.RotateFlip(4); g.DrawImage(below.image, 0, (m.y - r.y) / 8, w, m.h / 8, 0, 0, below.w, below.h, 0, 255); }
+		tiny.ReleaseGraphics(g);
+		tiny.StackBlur(Math.max(3, Math.round(px(72) / 8)));
+		try { tiny = vivid(tiny, w, h, 1.5); } catch(e) {}
+		var whole = gdi.CreateImage(r.w, r.h), q = whole.GetGraphics(), rad = px(16);
+		q.SetInterpolationMode(7);
+		q.DrawImage(tiny, -8, -8, r.w + 16, r.h + 16, 0, 0, w, h, 0, 255);
+		q.FillSolidRect(0, 0, r.w, r.h, alpha(col.drawer, dark ? 0.66 : 0.7));
+		q.SetSmoothingMode(2); // the light on its rim: strong above, weak on the sides
+		q.DrawRoundRect(0, 0, r.w - 1, r.h - 1, rad, rad, 1, alpha(dark ? 0xFFFFFF : 0, dark ? 0.16 : 0.09));
+		q.DrawRoundRect(1, 1, r.w - 3, r.h - 3, rad, rad, 1.2, alpha(0xFFFFFF, dark ? 0.07 : 0.75));
+		q.SetSmoothingMode(0);
+		whole.ReleaseGraphics(q);
+		return sides[which] = {size: size, state: state, raw: whole.CreateRawBitmap(), w: r.w, h: r.h};
+	}
+	function sideSurface(gr, x, y, w, h) { // true when it was drawn
+		var which = self.right && x >= self.right.x - 1 ? "right" : self.drawer && x <= self.drawer.x + self.drawer.w ? "drawer" : "", r = which && self[which], s = r && gr !== null && sidePane(which);
+		if(!s) return false;
+		var x1 = Math.max(0, Math.round(x - r.x)), y1 = Math.max(0, Math.round(y - r.y)), w1 = Math.min(s.w - x1, Math.round(w)), h1 = Math.min(s.h - y1, Math.round(h));
+		if(w1 > 0 && h1 > 0) gr.GdiDrawBitmap(s.raw, r.x + x1, r.y + y1, w1, h1, x1, y1, w1, h1);
+		return true;
+	}
+	/* ---------- the strip above the page and the player below ---------- */
 	function drawAppleTop(gr, t) {
 		surf(gr, "page", t.x, t.y, t.w, t.h);
 		zone("k-move", t.x, t.y, t.w, t.h, null, {cursor: IDC_ARROW, down: moveWindow, dbl: maximise});
-		var left = windowButtons(gr, t.x + t.w, 0, px(32), col.text), cy = t.y + Math.round(t.h / 2) + px(1), going = fb.IsPlaying && !fb.IsPaused, wide = t.w > px(820), now = nowPlaying;
-		// the song in the middle
-		var need = px(wide ? 262 : 216), after = px(34) + px(24) + px(18) + 2 * px(38) + px(18) + px(18), lw = Math.round(Math.max(px(170), Math.min(px(460), t.w * 0.36, left - t.x - need - after))), lh = px(50), lx = Math.round(Math.min(t.x + (t.w - lw) / 2, left - after - lw)), ly = cy - Math.round(lh / 2), at = function(n) { return lx - px(34) - (5 - n) * px(wide ? 44 : 38); };
-		if(at(1) < t.x + px(12)) lx += t.x + px(12) - at(1);
-		[["shuffle", !!small.shuffle, small.shuffle ? "Shuffle is on" : "Shuffle", playSwitch("shuffle")], ["prev", false, neighbours.prev || "Previous", function() { step(-1); }], [going ? "pause" : "play", false, going ? "Pause" : "Play", function() { fb.PlayOrPause(); }], ["next", false, neighbours.next || "Next", function() { step(1); }], [small.repeat == 2 ? "repeat1" : "repeat", small.repeat > 0, ["Repeat", "Repeating the list", "Repeating this song"][small.repeat || 0], playSwitch("repeat")]].forEach(function(b, i) {
-			var cx = at(i + 1), on = zone("k-" + i, cx - px(18), cy - px(18), px(36), px(36), null, {tip: b[2], click: b[3]});
-			if(on) round(gr, cx - px(18), cy - px(18), px(36), px(36), px(5), col.hover);
-			if(b[0] == "prev" || b[0] == "next") { // two arrows
-				var way = b[0] == "next" ? 1 : -1, u = px(1);
-				gr.SetSmoothingMode(2); [-8, 1].forEach(function(o) { var s = cx + way * o * u; gr.FillPolygon(col.text, 0, [s, cy - 6 * u, s + way * 8.5 * u, cy, s, cy + 6 * u]); }); gr.SetSmoothingMode(0);
-			} else smallIcon(gr, b[0], cx, cy, px(i == 2 ? 1.25 : 0.78), b[1] ? GREEN : col.text);
+		windowButtons(gr, t.x + t.w, 0, px(32), col.text);
+		var x = t.x + px(24), y = t.y + px(8), w = px(34), h = px(28), soft = alpha(dark ? 0xFFFFFF : 0, dark ? 0.09 : 0.05);
+		round(gr, x, y, 2 * w, h, h / 2, dark ? mixWhite(col.page, 0.1) : shade(col.page, 0.955));
+		[-1, 1].forEach(function(way, i) {
+			var can = way < 0 ? nav.back.length : nav.forward.length, bx = x + i * w, on = zone("d-nav" + way, bx, y, w, h, null, {tip: way < 0 ? "Back" : "Forward", click: function() { travel(way); }}), cx = bx + w / 2 - way * px(2), cy = y + h / 2, ink = can ? col.text : col.thumb;
+			if(on && can) round(gr, bx + px(2), y + px(2), w - px(4), h - px(4), (h - px(4)) / 2, soft);
+			gr.SetSmoothingMode(2); gr.DrawLine(cx, cy - px(5), cx + way * px(5), cy, 1.7 * px(1), ink); gr.DrawLine(cx + way * px(5), cy, cx, cy + px(5), 1.7 * px(1), ink); gr.SetSmoothingMode(0);
 		});
-		round(gr, lx - 1, ly - 1, lw + 2, lh + 2, px(5), dark ? GetGrey(62) : GetGrey(222));
-		round(gr, lx, ly, lw, lh, px(4), dark ? GetGrey(44) : GetGrey(255));
-		var over = zone("k-now", lx, ly, lw, lh - px(8), null, {tip: now ? "Song, lyrics and artist" : "", click: function() { setRight("now"); }, menu: function(x, y) { nowMenu(x, y); }});
-		if(now) {
-			cover(gr, albumId(now), now.handle, lx, ly, lh, false);
-			var tx = lx + lh + px(8), tw = lw - lh - px(16), th = Math.round(fonts.size * 1.6), ink = dark ? GetGrey(255) : GetGrey(20), soft = dark ? GetGrey(170) : GetGrey(100), ty = ly + Math.round((lh - 2 * th) / 2) - px(1);
-			text(gr, now.title, fonts.semi, ink, tx + px(22), ty, tw - px(44), th, DT_CENTER);
-			text(gr, now.artist + (now.album && now.album != "?" ? " \u2014 " + now.album : ""), fonts.small, soft, tx, ty + th, tw, th, DT_CENTER);
-			heartOf(gr, now, "k-heart", lx + lw - px(34), ly, lh - px(6), null, over || hot == "k-heart" || hot == "k-dots");
-			var length = fb.PlaybackLength, bar = {x: lx + lh, w: lw - lh}, held = drag && drag.type == "seek", part = held ? seekPart(bar) : length > 0 ? Math.min(1, fb.PlaybackTime / length) : 0;
-			var hs = length > 0 && zone("k-seek", bar.x, ly + lh - px(9), bar.w, px(11), null, {cursor: IDC_HAND, tip: "", down: function() { drag = {type: "seek", bar: bar, length: length}; skinSoon(); }}) || held, sh = px(hs ? 5 : 3);
-			gr.FillSolidRect(bar.x, ly + lh - sh, bar.w, sh, dark ? GetGrey(80) : GetGrey(212));
-			gr.FillSolidRect(bar.x, ly + lh - sh, Math.round(bar.w * part), sh, hs ? GREEN : dark ? GetGrey(190) : GetGrey(110));
-			if(hs && length > 0) { text(gr, clock(part * length), fonts.small, soft, tx, ly + lh - px(22), px(60), px(16)); text(gr, clock(length), fonts.small, soft, lx + lw - px(66), ly + lh - px(22), px(60), px(16), DT_RIGHT); }
-		} else noteIcon(gr, lx + lw / 2 - px(11), ly + px(13), px(22), col.sub);
-		// on the right, below the buttons of the window
-		var rx = lx + lw + px(34), last = Math.min(left - px(18), t.x + t.w - px(24)), by = cy;
-		var vw = last - rx > px(250) ? px(84) : 0;
-		if(last - rx > px(20)) {
-			var part1 = volumePart(); iconButton(gr, "k-mute", part1 <= 0 ? "muted" : part1 < 0.5 ? "quiet" : "loud", rx, by, col.text, false, part1 > 0 ? "Mute" : "Unmute", function() { fb.VolumeMute(); skinSoon(); });
-			rx += px(24);
-			if(vw) { var b = {x: rx, w: vw}, vh = zone("k-volume", rx - px(4), by - px(10), vw + px(8), px(20), null, {cursor: IDC_HAND, down: function() { drag = {type: "volume", bar: b}; fb.Volume = volumeAt(seekPart(b)); skinSoon(); }}) || drag && drag.type == "volume"; round(gr, rx, by - px(2), vw, px(4), px(2), col.thumb); if(part1 > 0) round(gr, rx, by - px(2), Math.max(px(4), vw * part1), px(4), px(2), vh ? GREEN : col.text); if(vh) round(gr, rx + vw * part1 - px(6), by - px(6), px(12), px(12), px(6), col.text); rx += vw + px(8); }
-			rx += px(18);
+	}
+	function drawAppleBar(gr, alone) {
+		var b = self.skinPill, now = nowPlaying, going = fb.IsPlaying && !fb.IsPaused, cy = b.y + b.h / 2, ink = dark ? GetGrey(250) : GetGrey(22), soft = dark ? GetGrey(176) : GetGrey(92), wide = b.w > px(760), small1 = b.w < px(600), veil = alpha(dark ? 0xFFFFFF : 0, dark ? 0.13 : 0.075);
+		glassPill(gr, b, alone);
+		zone("k-pill", b.x, b.y, b.w, b.h, null, {cursor: IDC_ARROW});
+		var ring = function(key, cx, s, tip, run, menu) { var on = zone(key, cx - s / 2, cy - s / 2, s, s, null, {tip: tip, click: run, menu: menu}); if(on) round(gr, cx - s / 2, cy - s / 2, s, s, s / 2, veil); return on; };
+		var x = b.x + px(28), gap = px(small1 ? 34 : 38), list = [["prev", false, neighbours.prev || "Previous", function() { step(-1); }], [going ? "pause" : "play", false, going ? "Pause" : "Play", function() { fb.PlayOrPause(); }], ["next", false, neighbours.next || "Next", function() { step(1); }]];
+		if(!small1) { list.unshift(["shuffle", !!small.shuffle, small.shuffle ? "Shuffle is on" : "Shuffle", playSwitch("shuffle")]); list.push([small.repeat == 2 ? "repeat1" : "repeat", small.repeat > 0, ["Repeat", "Repeating the list", "Repeating this song"][small.repeat || 0], playSwitch("repeat")]); }
+		list.forEach(function(q, i) {
+			var main1 = q[0] == "play" || q[0] == "pause";
+			ring("k-b" + i, x, px(main1 ? 42 : 34), q[2], q[3]);
+			if(q[0] == "prev" || q[0] == "next") twoArrows(gr, x, cy, q[0] == "next" ? 1 : -1, px(1), ink); else smallIcon(gr, q[0], x, cy, px(main1 ? 1.3 : 0.74), q[1] ? GREEN : main1 ? ink : soft);
+			x += gap;
+		});
+		var left = x - gap + px(30), right = b.x + b.w - px(26), tools = [["queue", rightView == "queue", "Queue", function() { setRight("queue"); }], ["words", false, "Lyrics", function() { imm.off = false; toggleLyrics(true); }]];
+		if(!small1) tools.push(["mini", false, "Compact player", function() { setCompact(true); }]);
+		if(wide) tools.push(["dj", !!djNow(), djNow() ? "Another set" : "DJ", djFresh, function(mx, my) { entryMenu({type: "dj"}, mx, my); }]);
+		tools.forEach(function(q) {
+			ring("k-r" + q[0], right, px(34), q[2], q[3], q[4]);
+			if(q[0] == "words") smallIcon(gr, "words", right, cy, px(0.78), ink); else sideIcon(gr, q[0], right - px(8), cy - px(8), px(16), q[1] ? GREEN : ink);
+			right -= px(36);
+		});
+		var part = volumePart(), vw = wide ? px(78) : 0;
+		if(wide) {
+			var vb = {x: right - vw + px(12), w: vw}, vh = zone("k-volume", vb.x - px(4), cy - px(11), vw + px(8), px(22), null, {cursor: IDC_HAND, down: function() { drag = {type: "volume", bar: vb}; fb.Volume = volumeAt(seekPart(vb)); skinSoon(); }}) || drag && drag.type == "volume";
+			round(gr, vb.x, cy - px(3), vw, px(6), px(3), alpha(dark ? 0xFFFFFF : 0, 0.2));
+			if(part > 0) round(gr, vb.x, cy - px(3), Math.max(px(6), vw * part), px(6), px(3), vh ? GREEN : ink);
+			if(vh) { round(gr, vb.x + vw * part - px(7), cy - px(7), px(14), px(14), px(7), GetGrey(255)); gr.SetSmoothingMode(2); gr.DrawEllipse(vb.x + vw * part - px(7), cy - px(7), px(14), px(14), 1, alpha(0, 0.18)); gr.SetSmoothingMode(0); }
+			right = vb.x - px(18);
 		}
-		[["dj", !!djNow(), djNow() ? "Another set" : "DJ", djFresh, function(x, y) { entryMenu({type: "dj"}, x, y); }], ["words", !!self.lyricsArea, "Lyrics", function() { toggleLyrics(!self.lyricsArea); }], ["queue", rightView == "queue", "Queue", function() { setRight("queue"); }]].forEach(function(b) {
-			if(rx > last) return;
-			if(b[0] == "words") iconButton(gr, "k-words", "words", rx, by, col.text, b[1], b[2], b[3]);
-			else { var on = zone("k-r" + b[0], rx - px(17), by - px(17), px(34), px(34), null, {tip: b[2], click: b[3], menu: b[4]}); if(on) round(gr, rx - px(17), by - px(17), px(34), px(34), px(5), col.hover); sideIcon(gr, b[0], rx - px(8), by - px(8), px(16), b[1] ? GREEN : col.text); }
-			rx += px(38);
+		if(!small1) { ring("k-mute", right, px(32), part > 0 ? "Mute" : "Unmute", function() { fb.VolumeMute(); skinSoon(); }); smallIcon(gr, part <= 0 ? "muted" : part < 0.5 ? "quiet" : "loud", right, cy, px(0.8), ink); right -= px(20); } else right += px(14);
+		// the song between them
+		var w = right - left, art = px(42);
+		if(w < px(90)) return;
+		if(!now) { noteIcon(gr, left + w / 2 - px(11), cy - px(11), px(22), soft); return; }
+		var over = zone("k-now", left, b.y + px(6), w, b.h - px(12), null, {tip: "Song, lyrics and artist", click: function() { setRight("now"); }, menu: function(mx, my) { nowMenu(mx, my); }}) || hot == "k-heart" || hot == "k-seek" || hot == "k-dots";
+		var most = Math.min(w, px(440)), lx = Math.round(left + (w - most) / 2), length = fb.PlaybackLength, tx = lx + art + px(12), tw = most - art - px(12), th = Math.round(fonts.size * 1.5), bar = {x: tx, w: tw}, held = drag && drag.type == "seek", p1 = held ? seekPart(bar) : length > 0 ? Math.min(1, fb.PlaybackTime / length) : 0, by = b.y + b.h - px(12);
+		cover(gr, albumId(now), now.handle, lx, Math.round(cy - art / 2), art, false);
+		text(gr, now.title, fonts.semi, ink, tx, b.y + px(7), tw - px(over ? 62 : 0), th);
+		text(gr, now.artist + (now.album && now.album != "?" ? " \u2014 " + now.album : ""), fonts.small, soft, tx, b.y + px(6) + th, tw - px(over ? 62 : 0), th);
+		if(over) {
+			heartOf(gr, now, "k-heart", tx + tw - px(58), b.y + px(6), px(30), null, true);
+			var dots = zone("k-dots", tx + tw - px(28), b.y + px(6), px(28), px(30), null, {tip: "More", click: function() { if(Date.now() - menuGone > 350) nowMenu(tx + tw - px(28), b.y); }});
+			[-5, 0, 5].forEach(function(o) { round(gr, tx + tw - px(14) + px(o) - px(1), b.y + px(20), px(3), px(3), px(2), dots ? ink : soft); });
+		}
+		var hs = length > 0 && zone("k-seek", bar.x - px(3), by - px(6), bar.w + px(6), px(13), null, {cursor: IDC_HAND, down: function() { drag = {type: "seek", bar: bar, length: length}; skinSoon(); }}) || held, sh = px(hs ? 6 : 3);
+		round(gr, bar.x, by - sh / 2, bar.w, sh, sh / 2, alpha(dark ? 0xFFFFFF : 0, 0.2));
+		if(p1 > 0) round(gr, bar.x, by - sh / 2, Math.max(sh, bar.w * p1), sh, sh / 2, hs ? GREEN : ink);
+	}
+	function twoArrows(gr, cx, cy, way, u, ink) { gr.SetSmoothingMode(2); [-8, 0.6].forEach(function(o) { var s = cx + way * o * u; gr.FillPolygon(ink, 0, [s, cy - 6 * u, s + way * 8.6 * u, cy, s, cy + 6 * u]); }); gr.SetSmoothingMode(0); }
+	/* ---------- the full player: the cover with everything to play it, and the words beside it ---------- */
+	var imm = {off: false, words: window.GetProperty("PLAYER words", true), back: null, backKey: "", lines: new Map(), layout: {key: ""}, fonts: {}, timer: 0, left: null, side: null};
+	function immersive() { return EoleColours.own.layout == "apple" && !imm.off && !small.on && !page && !sheet && main_panel_state.value == 4 && window.Width >= px(620) && window.Height >= px(420); }
+	this.immersive = immersive;
+	setInterval(function() { // the words run on smoothly, the rest twice a second
+		if(!immersive() || !self.lyricsArea || !fb.IsPlaying || fb.IsPaused || modal || menuLevels.length || motion || drag || fb.Window.IsMinimized) return;
+		if(full) self.fullLyrics();
+		imm.timer++;
+		if(imm.timer % 9 == 0 && imm.left) repaint(imm.left);
+		if(light || !imm.words || !imm.side || !lyrics.timed || lyrics.current < 0 || lyricsScroll.timer) return;
+		var sung = Math.round(sungPart(lyrics.current) * 6) + "|" + lyrics.current;
+		if(sung !== imm.sung) { imm.sung = sung; repaint(imm.side); }
+	}, 60);
+	function immOnlyWords(gr) { // nothing else has changed
+		var b = imm.side, r = self.lyricsArea, kept = zones;
+		if(!b || !imm.back || !imm.box) return false;
+		zones = [];
+		gr.GdiDrawBitmap(imm.back, b.x, b.y, b.w, b.h, b.x - r.x, b.y - r.y, b.w, b.h);
+		drawImmWords(gr, imm.box, imm.k);
+		zones = kept.filter(function(z) { return !/^l-\d/.test(z.key); }).concat(zones);
+		return true;
+	}
+	function immFont(size, bold) { size = Math.max(8, Math.round(size)); var key = size + "|" + bold; return imm.fonts[key] || (imm.fonts[key] = gdi.Font(load_theme_font() ? "Figtree" : "Segoe UI", size, bold ? 1 : 0)); }
+	function immBack(gr, r) { // the colours of the cover as lights in the dark
+		var id = nowPlaying ? albumId(nowPlaying) : "", source = covers[id + "|240"], key = [id, !!source, r.w, r.h].join();
+		if(id && source === undefined) coverQueue.push({key: id + "|240", handle: nowPlaying.handle, size: 240, circle: false});
+		if(imm.backKey != key) {
+			var part = 12, w = Math.ceil(r.w / part), h = Math.ceil(r.h / part), tiny = gdi.CreateImage(w, h), g = tiny.GetGraphics();
+			g.FillSolidRect(0, 0, w, h, RGB(12, 12, 13));
+			g.SetInterpolationMode(7);
+			if(source) [[0.18, 0.1, 0.42, 0.62, 0, 0, 200, 200, 235], [0.62, -0.25, 0.3, 0.62, 90, 0, 150, 130, 200], [0.1, 0.78, 0.4, 0.5, 0, 120, 240, 120, 190], [0.86, 0.72, 0.3, 0.5, 100, 90, 140, 150, 120]].forEach(function(p) { g.DrawImage(source, p[0] * w, p[1] * h, p[2] * w, p[3] * h, p[4], p[5], Math.min(p[6], 240 - p[4]), Math.min(p[7], 240 - p[5]), 0, p[8]); });
+			else { g.SetSmoothingMode(2); g.FillEllipse(w * 0.2, h * 0.1, w * 0.45, h * 0.7, shade(cardColour(id, 240), 1.2)); }
+			tiny.ReleaseGraphics(g);
+			tiny.StackBlur(Math.max(4, Math.min(254, Math.round(w * 0.13))));
+			try { tiny = vivid(tiny, w, h, 1.45); } catch(e) {}
+			var whole = gdi.CreateImage(r.w, r.h), q = whole.GetGraphics(), hem = part;
+			q.SetInterpolationMode(7);
+			q.DrawImage(tiny, -hem, -hem, r.w + 2 * hem, r.h + 2 * hem, 0, 0, w, h, 0, 255);
+			q.FillSolidRect(0, 0, r.w, r.h, alpha(0, 0.24));
+			try { var tile = grainTile(); for(var ty = 0; ty < r.h; ty += 128) for(var tx = 0; tx < r.w; tx += 128) q.DrawImage(tile, tx, ty, 128, 128, 0, 0, 128, 128, 0, 255); } catch(e) {}
+			whole.ReleaseGraphics(q);
+			imm.back = whole.CreateRawBitmap(); imm.backKey = key; imm.lines.clear();
+		}
+		gr.GdiDrawBitmap(imm.back, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+	}
+	function drawImmersive(gr) {
+		var r = self.lyricsArea, now = nowPlaying, W = r.w, H = r.h, white = GetGrey(255), dim = RGB(176, 178, 184), veil = alpha(0xFFFFFF, 0.14), going = fb.IsPlaying && !fb.IsPaused;
+		immBack(gr, r);
+		zone("k-move", r.x, r.y, r.w, Math.round(H * 0.12), null, {cursor: IDC_ARROW, down: moveWindow, dbl: function() { setFull(!full); }});
+		var words = imm.words && W > px(700), s = Math.round(Math.min(W * (words ? 0.32 : 0.42), H * 0.55, px(760))), k = Math.max(0.72, Math.min(1.5, s / px(430))), P = function(v) { return Math.round(px(v) * k); }, foot = P(190), x = Math.round(words ? r.x + Math.max(px(36), W * 0.25 - s / 2 + W * 0.02) : r.x + (W - s) / 2), y = Math.round(r.y + Math.max(px(46), (H - s - foot) / 2)), cy;
+		imm.left = {x: x - px(20), y: y + s, w: s + px(40), h: foot + px(16)};
+		// the cover
+		softShadow(gr, {x: x, y: y, w: s, h: s}, px(10), px(16), 0.4);
+		if(now) cover(gr, albumId(now), now.handle, x, y, s, false); else { round(gr, x, y, s, s, px(8), veil); noteIcon(gr, x + s * 0.36, y + s * 0.36, s * 0.28, dim); }
+		gr.SetSmoothingMode(2); gr.DrawRoundRect(x, y, s - 1, s - 1, px(6), px(6), 1, alpha(0xFFFFFF, 0.16)); gr.SetSmoothingMode(0);
+		// its name
+		var f1 = immFont(fonts.size * 1.3 * k, true), f2 = immFont(fonts.size * 1.22 * k, false), f3 = immFont(fonts.size * 0.92 * k, false), ty = y + s + P(16), th = P(24), round1 = P(29), tw = s - 2 * round1 - P(22);
+		if(now) {
+			var name = now.title, badge = isExplicit(now) ? P(16) : 0, nw = Math.min(tw - (badge ? badge + P(8) : 0), gr.CalcTextWidth(name, f1) + px(4));
+			text(gr, name, f1, white, x, ty, nw, th);
+			if(badge) { round(gr, x + nw + P(4), ty + (th - badge) / 2, badge, badge, px(3), GetGrey(226)); gr.GdiDrawText("E", immFont(fonts.size * 0.8 * k, true), GetGrey(24), Math.round(x + nw + P(4)), Math.round(ty + (th - badge) / 2), badge, badge, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); }
+			text(gr, now.artist + (now.album && now.album != "?" ? " \u2014 " + now.album : ""), f2, dim, x, ty + th, tw, th);
+			[["k-heart", liked(now) ? "hearted" : "heart", liked(now) ? "Remove from favorites" : "Add to favorites", function() { like(now); window.Repaint(); }], ["k-dots", "", "More", function() { if(Date.now() - menuGone > 350) nowMenu(x + s - round1, ty + round1 + P(12)); }]].forEach(function(q, i) {
+				var bx = x + s - round1 - (1 - i) * (round1 + P(14)), by = ty + P(9), on = zone(q[0], bx, by, round1, round1, null, {tip: q[2], click: q[3]});
+				round(gr, bx, by, round1, round1, round1 / 2, alpha(0xFFFFFF, on ? 0.28 : 0.14));
+				if(q[1]) smallIcon(gr, q[1], bx + round1 / 2, by + round1 / 2, px(0.72) * k, q[1] == "hearted" ? GREEN : white); else [-5, 0, 5].forEach(function(o) { round(gr, bx + round1 / 2 + P(o) - P(1.5), by + round1 / 2 - P(1.5), P(3), P(3), P(1.5), white); });
+			});
+		} else text(gr, "Nothing is playing", f1, white, x, ty, s, th);
+		// how far it is
+		var length = fb.IsPlaying ? fb.PlaybackLength : 0, bar = {x: x, w: s}, held = drag && drag.type == "seek", p = held ? seekPart(bar) : length > 0 ? Math.min(1, fb.PlaybackTime / length) : 0;
+		cy = ty + 2 * th + P(16);
+		var hs = length > 0 && zone("k-seek", x - px(4), cy - px(10), s + px(8), px(20), null, {cursor: IDC_HAND, down: function() { drag = {type: "seek", bar: bar, length: length}; window.Repaint(); }}) || held, bh = Math.max(px(3), P(4));
+		round(gr, x, cy - bh / 2, s, bh, bh / 2, alpha(0xFFFFFF, 0.5));
+		if(p > 0) round(gr, x, cy - bh / 2, Math.max(bh, s * p), bh, bh / 2, white);
+		if(length > 0) { var kn = P(hs ? 14 : 11); gr.SetSmoothingMode(2); gr.FillEllipse(x + s * p - kn / 2, cy - kn / 2, kn, kn, white); gr.SetSmoothingMode(0); text(gr, clock(p * length), f3, dim, x, cy + P(8), P(80), P(18)); text(gr, "-" + clock(length * (1 - p)), f3, dim, x + s - P(80), cy + P(8), P(80), P(18), DT_RIGHT); }
+		// the buttons
+		cy += P(54);
+		var mid = x + s / 2, gap = Math.min(P(66), s / 6.2);
+		[["shuffle", -1.95, !!small.shuffle, small.shuffle ? "Shuffle is on" : "Shuffle", playSwitch("shuffle")], ["prev", -1, false, neighbours.prev || "Previous", function() { step(-1); }], [going ? "pause" : "play", 0, false, going ? "Pause" : "Play", function() { fb.PlayOrPause(); }], ["next", 1, false, neighbours.next || "Next", function() { step(1); }], [small.repeat == 2 ? "repeat1" : "repeat", 1.95, small.repeat > 0, ["Repeat", "Repeating the list", "Repeating this song"][small.repeat || 0], playSwitch("repeat")]].forEach(function(q) {
+			var cx = mid + q[1] * gap, d = P(q[1] == 0 ? 54 : Math.abs(q[1]) == 1 ? 46 : 36), on = zone("k-i" + q[1], cx - d / 2, cy - d / 2, d, d, null, {tip: q[3], click: q[4]});
+			if(on) round(gr, cx - d / 2, cy - d / 2, d, d, d / 2, alpha(0xFFFFFF, 0.13));
+			if(Math.abs(q[1]) == 1) twoArrows(gr, cx, cy, q[1], px(1.9) * k, on ? white : RGB(214, 216, 222)); else smallIcon(gr, q[0], cx, cy, px(q[1] ? 0.78 : 2) * k, q[2] ? GREEN : q[1] ? RGB(190, 193, 200) : white);
 		});
-		gr.FillSolidRect(t.x, t.y + t.h - 1, t.w, 1, col.line);
+		cy += P(48);
+		var part = volumePart(), vb = {x: x + P(22), w: s - P(22)}, mute = zone("k-mute", x - px(4), cy - px(10), P(22), px(20), null, {tip: part > 0 ? "Mute" : "Unmute", click: function() { fb.VolumeMute(); window.Repaint(); }}), vh = zone("k-volume", vb.x - px(4), cy - px(10), vb.w + px(8), px(20), null, {cursor: IDC_HAND, down: function() { drag = {type: "volume", bar: vb}; fb.Volume = volumeAt(seekPart(vb)); window.Repaint(); }});
+		smallIcon(gr, part <= 0 ? "muted" : "loud", x + P(8), cy, px(0.62) * k, mute ? white : RGB(214, 216, 222));
+		round(gr, vb.x, cy - bh / 2, vb.w, bh, bh / 2, alpha(0xFFFFFF, 0.5));
+		if(part > 0) round(gr, vb.x, cy - bh / 2, Math.max(bh, vb.w * part), bh, bh / 2, white);
+		var vk = P(vh ? 14 : 11); gr.SetSmoothingMode(2); gr.FillEllipse(vb.x + vb.w * part - vk / 2, cy - vk / 2, vk, vk, white); gr.SetSmoothingMode(0);
+		imm.side = null;
+		if(words) { imm.box = {x: Math.round(r.x + W * 0.535), y: r.y, w: Math.round(W * 0.4), h: H}; imm.k = k; drawImmWords(gr, imm.box, k); }
+		// close, and what else there is, in the corners
+		var near = mouse.x >= 0, corner = function(key, bx, by, tip, run, draw, on1) { var d = px(34), on = zone(key, bx, by, d, d, null, {tip: tip, click: run}); if(on || on1) round(gr, bx, by, d, d, px(9), alpha(0xFFFFFF, on ? 0.24 : 0.16)); gr.SetSmoothingMode(2); draw(bx + d / 2, by + d / 2, on || on1 ? white : RGB(200, 202, 208)); gr.SetSmoothingMode(0); }, t = 1.6 * px(1), u = px(1);
+		corner("l-hide", r.x + px(12), r.y + px(10), "Close", function() { toggleLyrics(false); }, function(a, b, ink) { gr.DrawLine(a - 7 * u, b - 7 * u, a + 7 * u, b + 7 * u, t, ink); gr.DrawLine(a - 7 * u, b + 7 * u, a + 7 * u, b - 7 * u, t, ink); });
+		if(!near) return;
+		var bx = r.x + W - px(50), by = r.y + H - px(48);
+		corner("l-words", bx, by, imm.words ? "Hide the lyrics" : "Show the lyrics", function() { imm.words = !imm.words; window.SetProperty("PLAYER words", imm.words); lyrics.moved = true; window.Repaint(); }, function(a, b, ink) { smallIcon(gr, "words", a, b, px(0.9), ink); }, imm.words);
+		corner("l-full", bx - px(42), by, full ? "Back to the window" : "Full screen", function() { setFull(!full); }, function(a, b, ink) { smallIcon(gr, "full", a, b, px(0.8), ink); });
+		corner("l-visual", bx - px(84), by, "Visualizer", function() { imm.off = true; if(full) { endFull(); fb.Window.Fullscreen = false; } relayout(); window.Repaint(); }, function(a, b, ink) { [[-6, 4], [-2, 9], [2, 6], [6, 11]].forEach(function(q) { gr.DrawLine(a + q[0] * u, b + 6 * u, a + q[0] * u, b + (6 - q[1]) * u, 2 * u, ink); }); });
+	}
+	function drawImmWords(gr, b, k) { // the line that is sung is sharp, the others get softer with their distance
+		var size = Math.max(px(22), Math.min(px(58), Math.round(Math.min(b.h * 0.05, b.w * 0.075)))), font = immFont(size, true), lh = Math.round(size * 1.34), gap = Math.round(size * 0.95), w = b.w, white = GetGrey(255), box = {x: b.x, y: b.y, w: b.w, h: b.h};
+		imm.side = {x: b.x - px(16), y: b.y + Math.round(b.h * 0.06), w: Math.min(b.w + px(32), window.Width - b.x), h: Math.round(b.h * 0.86)};
+		if(!lyrics.lines) { text(gr, !nowPlaying ? "" : lyricsSearching ? "Looking for the lyrics\u2026" : "No lyrics found for this song", immFont(size * 0.7, true), RGB(150, 152, 160), b.x, b.y + Math.round(b.h * 0.42), w, lh * 2); return; }
+		var key = [w, size, lyrics.lines.length, lyrics.lines[0].text, nowPlaying ? albumId(nowPlaying) : ""].join("|");
+		if(imm.layout.key != key || imm.layout.of !== lyrics.lines) {
+			var at = 0;
+			imm.layout = {key: key, of: lyrics.lines, rows: lyrics.lines.map(function(l) { var row = {y: at, parts: wrapLines(gr, l.text || "\u266A", font, w - px(10))}; row.h = row.parts.length * lh; at += row.h + gap; return row; })};
+			imm.layout.height = at; imm.lines.clear(); lyrics.moved = true;
+		}
+		var rows = imm.layout.rows, top = Math.round(b.h * (lyrics.timed ? 0.33 : 0.12)), held = Date.now() < lyricsHeld, now = Math.max(0, lyrics.current);
+		lyricsScroll.limit(top + imm.layout.height + Math.round(b.h * 0.5) - b.h);
+		if(lyrics.moved && !held) { lyrics.moved = false; if(lyrics.timed) lyricsScroll.to(rows[now].y, "lyricsArea"); }
+		var pos = Math.round(lyricsScroll.pos);
+		rows.forEach(function(row, i) {
+			var y = b.y + top + row.y - pos, fade = Math.max(0, Math.min(1, (y + row.h - b.y - b.h * 0.07) / (b.h * 0.12), (b.y + b.h * 0.9 - y) / (b.h * 0.14)));
+			if(fade <= 0) return;
+			var over = lyrics.timed && zone("l-" + i, b.x, y, w, row.h, box, {click: function() { lyricsHeld = 0; fb.PlaybackTime = lyrics.lines[i].time; lyrics.moved = true; self.lyricsTick(); }}), far = !lyrics.timed || held ? 0 : Math.min(4, Math.abs(i - now)), live = lyrics.timed && i == lyrics.current;
+			if(live) {
+				if(light || !fb.IsPlaying) row.parts.forEach(function(p, n) { text(gr, p.trim(), font, white, b.x, y + n * lh, w, lh, DT_LEFT, true); });
+				else singLine(gr, i, row, font, b.x, y, w, lh, white, RGB(134, 138, 148));
+				return;
+			}
+			var strength = (over ? 0.85 : !lyrics.timed ? 0.92 : held ? 0.62 : [0.5, 0.42, 0.34, 0.27, 0.2][far]) * fade;
+			if(light) { var g1 = Math.round(20 + 210 * strength); row.parts.forEach(function(p, n) { text(gr, p.trim(), font, RGB(g1, g1, g1 + 6), b.x, y + n * lh, w, lh, DT_LEFT, true); }); return; }
+			var level = over ? 0 : far, picture1 = immLine(i, row, font, w, lh, level, size), m = px(18);
+			gr.DrawImage(picture1, b.x - m, y - m, w + 2 * m, row.h + 2 * m, 0, 0, w + 2 * m, row.h + 2 * m, 0, Math.round(255 * strength));
+		});
+	}
+	function immLine(i, row, font, w, lh, level, size) { // white letters on nothing, blurred, kept as a picture
+		var key = i + "|" + level, image = imm.lines.get(key), m = px(18);
+		if(image) { imm.lines.delete(key); imm.lines.set(key, image); return image; }
+		var W = w + 2 * m, H = row.h + 2 * m;
+		image = gdi.CreateImage(W, H);
+		var g = image.GetGraphics();
+		g.FillSolidRect(0, 0, W, H, GetGrey(0)); // white on black, the brightness is the coverage afterwards: the same letters as the sharp ones
+		row.parts.forEach(function(p, n) { g.GdiDrawText(p.trim(), font, GetGrey(255), m, m + n * lh, w + m, lh, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); });
+		image.ReleaseGraphics(g);
+		if(level > 0) image.StackBlur(Math.max(2, Math.round(size * [0, 0.05, 0.085, 0.12, 0.16][level])));
+		var got = image.GetPixelData("bgra32"), d = new Uint8Array((got.buffer || got).slice(got.byteOffset || 0, (got.byteOffset || 0) + W * H * 4));
+		for(var o = 0; o < d.length; o += 4) { d[o + 3] = d[o + 1]; d[o] = d[o + 1] = d[o + 2] = 255; }
+		image = gdi.CreateImageFromPixelData(d, W, H, "bgra32");
+		imm.lines.set(key, image);
+		if(imm.lines.size > 36) for(var old of imm.lines) { imm.lines.delete(old[0]); break; }
+		return image;
+	}
+	/* ---------- the compact players of both ---------- */
+	function smallKind() { var l = EoleColours.own.layout; return small.shape == "pod" ? "" : l == "apple" || l == "classic" ? l : ""; }
+	function drawSmallSkin(gr, kind) {
+		var W = window.Width, H = window.Height, one = EoleScaling.scale(100) / 100, usual = fonts, bar = kind == "classic" ? Math.round(Math.min(small.list ? Math.min(H, small.base) : H, Math.max(84 * one, W * 0.23))) : H, k = kind == "classic" ? Math.min(W / (560 * one), bar / (96 * one)) : Math.min(W / (330 * one), H / (430 * one));
+		k = Math.round(Math.max(0.68, Math.min(2.2, k)) * 20) / 20;
+		enlarge = k;
+		if(k != 1 || kind == "classic") { var size = Math.max(8, Math.round(usual.size * k)), fk = kind + size; fonts = scaledFonts[fk] || (scaledFonts[fk] = makeFonts(size, kind != "classic" && load_theme_font())); }
+		try { (kind == "classic" ? drawSmallClassic : drawSmallApple)(gr, W, H, bar); } finally { enlarge = 1; fonts = usual; }
+		if(!small.timer) small.timer = setInterval(function() { if(small.on) { if(fb.IsPlaying && !fb.IsPaused) window.Repaint(); } else { clearInterval(small.timer); small.timer = 0; } }, 500);
+	}
+	function smallQueue(gr, box, back) { // the queue or the lyrics below or instead of the cover
+		self.compactList = box;
+		gr.FillSolidRect(box.x, box.y, box.w, box.h, back);
+		if(small.view == "lyrics") drawSmallLyrics(gr, box, dark ? GetGrey(255) : GetGrey(16), back);
+		else { var from = box.y + px(6) - smallScroll.pos, end = drawQueueRows(gr, box, box, box.x + px(12), box.w - px(24), from); smallScroll.limit(end - from + px(16) - box.h); }
+		scrollbar(gr, smallScroll, box, "compactList");
+	}
+	function drawSmallClassic(gr, W, H, h) { // the metal bar with its display
+		var now = nowPlaying, going = fb.IsPlaying && !fb.IsPaused, box = H - h > px(30) ? {x: 0, y: h, w: W, h: H - h} : null, soft = dark ? GetGrey(190) : GetGrey(64);
+		self.compactList = null;
+		if(box && box.h > px(30)) smallQueue(gr, box, dark ? GetGrey(38) : GetGrey(255));
+		metal(gr, 0, 0, W, h);
+		gr.FillSolidRect(0, 0, W, 1, GetGrey(dark ? 120 : 238)); gr.FillSolidRect(0, h - 1, W, 1, GetGrey(dark ? 10 : 110));
+		zone("k-move", 0, 0, W, h, null, {cursor: IDC_ARROW, down: function() { smallTip(null); fb.Window.MoveStart(); }});
+		var lights = [["k-shut", RGB(255, 128, 118), RGB(214, 40, 32), "Close", function() { self.notify("eole_close"); }], ["k-min", RGB(255, 218, 128), RGB(226, 150, 24), "Minimize", function() { fb.Window.Minimize(); }], ["k-grow", RGB(176, 232, 132), RGB(66, 160, 38), "Full player", function() { setCompact(false); }]], any = /^k-(shut|min|grow)$/.test(hot);
+		lights.forEach(function(l, i) {
+			var d = px(15), cx = px(20), cy = h / 2 + (i - 1) * px(25), on = zone(l[0], cx - d / 2 - px(3), cy - d / 2 - px(3), d + px(6), d + px(6), null, {tip: l[3], click: l[4]});
+			shape(gr, cx - d / 2, cy - d / 2, d, d, d / 2, l[1], on ? shade(l[2], 0.85) : l[2], shade(l[2], 0.55), mixTwo(l[1], l[2], 0.75));
+			gr.SetSmoothingMode(2); gr.FillEllipse(cx - d * 0.27, cy - d * 0.42, d * 0.54, d * 0.32, alpha(0xFFFFFF, 0.55));
+			if(any) { var ink = shade(l[2], 0.4), u = px(1) * 0.9; gr.DrawLine(cx - 3 * u, i ? cy : cy - 3 * u, cx + 3 * u, i ? cy : cy + 3 * u, 1.5 * u, ink); if(i != 1) gr.DrawLine(i ? cx : cx - 3 * u, cy + 3 * u, i ? cx : cx + 3 * u, cy - 3 * u, 1.5 * u, ink); }
+			gr.SetSmoothingMode(0);
+		});
+		var by = Math.round(h * 0.39);
+		glossy(gr, "k--1", "prev", px(62), by, px(33), neighbours.prev || "Previous", function() { step(-1); });
+		glossy(gr, "k-play", going ? "pause" : "play", px(109), by, px(47), going ? "Pause" : "Play", function() { fb.PlayOrPause(); });
+		glossy(gr, "k-1", "next", px(156), by, px(33), neighbours.next || "Next", function() { step(1); });
+		var vy = Math.round(h * 0.83), b = {x: px(66), w: px(82)}, part = volumePart();
+		smallIcon(gr, part <= 0 ? "muted" : "quiet", px(52), vy, px(0.62), soft);
+		smallIcon(gr, "loud", px(164), vy, px(0.62), soft);
+		zone("k-mute", px(42), vy - px(9), px(18), px(18), null, {tip: part > 0 ? "Mute" : "Unmute", click: function() { fb.VolumeMute(); window.Repaint(); }});
+		zone("k-volume", b.x - px(6), vy - px(9), b.w + px(12), px(18), null, {cursor: IDC_HAND, down: function() { drag = {type: "volume", bar: b}; fb.Volume = volumeAt(seekPart(b)); window.Repaint(); }});
+		shape(gr, b.x, vy - px(3), b.w, px(6), px(3), GetGrey(dark ? 20 : 116), GetGrey(dark ? 60 : 172), GetGrey(dark ? 12 : 100));
+		shape(gr, b.x + b.w * part - px(7), vy - px(7), px(14), px(14), px(7), GetGrey(250), GetGrey(150), GetGrey(84), GetGrey(206));
+		// the display
+		var x = px(190), y = px(14), w = W - x - px(14), lh = h - px(28), ink = RGB(62, 66, 48), mid = x + w / 2;
+		if(w < px(90)) return;
+		shape(gr, x - 1, y - 1, w + 2, lh + 3, px(5), GetGrey(dark ? 20 : 104), GetGrey(dark ? 110 : 226), 0);
+		shape(gr, x, y, w, lh, px(4), RGB(206, 212, 178), RGB(232, 236, 206), RGB(112, 116, 92), RGB(222, 227, 192));
+		zone("k-lcd", x, y, w, lh, null, {cursor: IDC_ARROW, down: function() { smallTip(null); fb.Window.MoveStart(); }});
+		var side = w > px(230) ? px(34) : px(8), knob = function(key, cx, tip, run, draw) { var d = px(17), on = zone(key, cx - d / 2 - px(3), y + lh / 2 - d / 2 - px(3), d + px(6), d + px(6), null, {tip: tip, click: run}); gr.SetSmoothingMode(2); gr.FillEllipse(cx - d / 2, y + lh / 2 - d / 2, d, d, on ? RGB(40, 44, 30) : RGB(92, 97, 74)); draw(cx, y + lh / 2, RGB(226, 231, 200)); gr.SetSmoothingMode(0); };
+		if(side > px(10)) {
+			knob("k-lyric", x + px(18), small.lcd ? "Show the song" : "Show the lyrics here", function() { small.lcd = !small.lcd; window.SetProperty("COMPACT lcd", small.lcd); readLyrics(); window.Repaint(); }, function(a, c, i2) { gr.FillPolygon(i2, 0, [a - px(2.6), c - px(4.4), a + px(4.6), c, a - px(2.6), c + px(4.4)]); });
+			knob("k-list", x + w - px(18), small.list ? "Hide the queue" : "Queue", function() { small.view = "queue"; setSmallList(!small.list); }, function(a, c, i2) { [-3.4, 0, 3.4].forEach(function(o) { gr.DrawLine(a - px(4), c + px(o), a + px(4), c + px(o), px(1.4), i2); }); });
+		}
+		var tw = w - 2 * side, th = Math.round(lh * 0.3), line = small.lcd && lyrics.lines && lyrics.timed && lyrics.current >= 0 ? lyrics.lines[lyrics.current].text : "", tone = RGB(84, 89, 66);
+		if(!now) { text(gr, "foobar2000", fonts.semi, ink, x + side, y, tw, lh, DT_CENTER); return; }
+		text(gr, line || now.title, fonts.semi, ink, x + side, y + px(3), tw, th, DT_CENTER);
+		text(gr, line ? now.title + " \u2014 " + now.artist : now.artist + (now.album && now.album != "?" ? " \u2014 " + now.album : ""), fonts.normal, tone, x + side, y + px(3) + th, tw, th, DT_CENTER);
+		var length = fb.PlaybackLength, tm = px(42), bar = {x: x + side + tm, w: Math.max(px(20), tw - 2 * tm)}, held = drag && drag.type == "seek", p = held ? seekPart(bar) : length > 0 ? Math.min(1, fb.PlaybackTime / length) : 0, py = Math.round(y + lh - px(13)), u = px(5);
+		text(gr, clock(p * length), fonts.normal, ink, x + side - px(6), py - px(9), tm, px(18), DT_RIGHT);
+		text(gr, length > 0 ? clock(length) : "live", fonts.normal, ink, bar.x + bar.w + px(6), py - px(9), tm, px(18));
+		shape(gr, bar.x, py - px(5), bar.w, px(10), px(5), RGB(150, 156, 124), RGB(206, 212, 178), RGB(82, 87, 64));
+		if(p > 0) shape(gr, bar.x, py - px(5), Math.max(px(10), bar.w * p), px(10), px(5), RGB(92, 97, 72), RGB(136, 142, 110), RGB(70, 74, 54));
+		var dx = Math.max(bar.x + u, Math.min(bar.x + bar.w - u, bar.x + bar.w * p));
+		gr.SetSmoothingMode(2); gr.FillPolygon(RGB(250, 252, 236), 0, [dx, py - u, dx + u, py, dx, py + u, dx - u, py]); gr.SetSmoothingMode(0);
+		if(length > 0) zone("k-seek", bar.x - px(3), py - px(9), bar.w + px(6), px(18), null, {cursor: IDC_HAND, down: function() { drag = {type: "seek", bar: bar, length: length}; window.Repaint(); }});
+	}
+	function drawSmallApple(gr, W, H) { // the cover, and the controls below it
+		var now = nowPlaying, low = px(98), top = H - low, id = now ? albumId(now) : "", back = dark ? GetGrey(42) : GetGrey(244), ink = dark ? GetGrey(235) : GetGrey(62), soft = dark ? GetGrey(160) : GetGrey(112), going = fb.IsPlaying && !fb.IsPaused, inside = mouse.x >= 0 && mouse.y >= 0 && mouse.y < top;
+		self.compactList = null;
+		gr.FillSolidRect(0, 0, W, H, back);
+		zone("k-move", 0, 0, W, H, null, {cursor: IDC_ARROW, down: function() { smallTip(null); fb.Window.MoveStart(); }});
+		if(small.list) { // the list that comes next, in place of the cover
+			smallQueue(gr, {x: 0, y: px(42), w: W, h: top - px(42)}, dark ? GetGrey(30) : GetGrey(255));
+			gr.FillSolidRect(0, 0, W, px(42), back); gr.FillSolidRect(0, top, W, low, back);
+			text(gr, small.view == "lyrics" ? "Lyrics" : "Up Next", fonts.head, dark ? GetGrey(255) : GetGrey(20), px(14), px(4), W - px(60), px(34));
+			zones = zones.filter(function(z) { return z.key.slice(0, 5) == "k-mov" || z.y + z.h > px(42) && z.y < top; });
+		} else {
+			var s = Math.max(W, top);
+			if(now) {
+				if(Math.abs(W - top) > Math.max(W, top) * 0.12) { // the window is not square: the cover stays whole, its own colours fill the rest
+					gr.FillSolidRect(0, 0, W, top, shade(cardColour(id, 240), 0.6));
+					var q = Math.min(W, top); cover(gr, id, now.handle, Math.round((W - q) / 2), Math.round((top - q) / 2), q, false);
+				} else { s += px(10); cover(gr, id, now.handle, Math.round((W - s) / 2), Math.round((top - s) / 2), s, false); gr.FillSolidRect(0, top, W, low, back); } // a little larger, its round corners stay outside
+				if(covers[id + "|240"] === undefined) coverQueue.push({key: id + "|240", handle: now.handle, size: 240, circle: false});
+			} else { gr.FillSolidRect(0, 0, W, top, dark ? GetGrey(56) : GetGrey(226)); noteIcon(gr, W * 0.36, top * 0.36, Math.min(W, top) * 0.28, soft); }
+			if(now && inside && top > px(110)) { // its name, while the pointer is there
+				gr.FillGradRect(0, top - px(96), W, px(97), 90, alpha(0, 0), alpha(0, 0.78), 1);
+				text(gr, now.title, fonts.semi, GetGrey(255), px(14), top - px(50), W - px(60), px(22)); text(gr, now.artist, fonts.small, GetGrey(214), px(14), top - px(28), W - px(60), px(20));
+				var full1 = hearted(), hh = zone("k-heart", W - px(44), top - px(46), px(34), px(34), null, {tip: full1 ? "Remove from favorites" : "Add to favorites", click: toggleHeart}); smallIcon(gr, full1 ? "hearted" : "heart", W - px(27), top - px(29), px(hh ? 1 : 0.9), full1 ? GREEN : GetGrey(255));
+			}
+		}
+		if(inside || small.list) { var d = px(24), cx = W - px(22), cy = px(21), on = zone("k-back", cx - d / 2, cy - d / 2, d, d, null, {tip: "Full player", click: function() { setCompact(false); }}); gr.SetSmoothingMode(2); gr.FillEllipse(cx - d / 2, cy - d / 2, d, d, small.list ? alpha(dark ? 0xFFFFFF : 0, on ? 0.2 : 0.1) : alpha(0, on ? 0.8 : 0.5)); if(!small.list) gr.DrawEllipse(cx - d / 2, cy - d / 2, d, d, 1.6 * px(1), GetGrey(255)); var xi = small.list ? ink : GetGrey(255), e = px(4); gr.DrawLine(cx - e, cy - e, cx + e, cy + e, 1.8 * px(1), xi); gr.DrawLine(cx - e, cy + e, cx + e, cy - e, 1.8 * px(1), xi); gr.SetSmoothingMode(0); }
+		// how far, or how loud
+		var y = top + px(26), loud = Date.now() < (small.loud || 0) || drag && drag.type == "volume", tm = px(52), bar = {x: tm + px(8), w: W - 2 * tm - px(16)}, length = fb.IsPlaying ? fb.PlaybackLength : 0, held = drag && drag.type == (loud ? "volume" : "seek"), p = loud ? volumePart() : held ? seekPart(bar) : length > 0 ? Math.min(1, fb.PlaybackTime / length) : 0, bh = px(4);
+		zone(loud ? "k-volume" : "k-seek", bar.x - px(4), y - px(10), bar.w + px(8), px(20), null, {cursor: IDC_HAND, down: function() { if(loud) { drag = {type: "volume", bar: bar}; fb.Volume = volumeAt(seekPart(bar)); small.loud = Date.now() + 2500; } else if(length > 0) drag = {type: "seek", bar: bar, length: length}; window.Repaint(); }});
+		round(gr, bar.x, y - bh / 2, bar.w, bh, bh / 2, dark ? GetGrey(84) : GetGrey(204));
+		if(p > 0) round(gr, bar.x, y - bh / 2, Math.max(bh, bar.w * p), bh, bh / 2, loud ? GREEN : ink);
+		if(loud || length > 0) round(gr, bar.x + bar.w * p - px(3), y - px(7), px(5), px(14), px(2), dark ? GetGrey(255) : GetGrey(56));
+		if(loud) { smallIcon(gr, "quiet", tm - px(12), y, px(0.75), soft); smallIcon(gr, "loud", W - tm + px(16), y, px(0.75), soft); }
+		else { text(gr, clock(p * length), fonts.normal, soft, px(4), y - px(10), tm - px(4), px(20), DT_RIGHT); text(gr, length > 0 ? "-" + clock(length * (1 - p)) : "", fonts.normal, soft, W - tm, y - px(10), tm, px(20)); }
+		// the buttons
+		var cy1 = top + px(66), at = function(v) { return Math.round(W * v); }, button = function(key, v, tip, run, draw) { var s1 = px(36), cx = at(v), on = zone(key, cx - s1 / 2, cy1 - s1 / 2, s1, s1, null, {tip: tip, click: run}); if(on) round(gr, cx - s1 / 2, cy1 - s1 / 2, s1, s1, px(7), alpha(dark ? 0xFFFFFF : 0, 0.08)); draw(cx, cy1, ink); };
+		button("k-loud", 0.095, "Volume", function() { small.loud = loud ? 0 : Date.now() + 4000; window.Repaint(); setTimeout(function() { if(small.on) window.Repaint(); }, 4100); }, function(x, y1, c) { smallIcon(gr, volumePart() <= 0 ? "muted" : "loud", x, y1, px(0.95), loud ? GREEN : c); });
+		button("k-dots", 0.205, "More", function() { smallMenu(at(0.205) - px(10), Math.round(cy1 + px(18))); }, function(x, y1, c) { [-8, 0, 8].forEach(function(o) { round(gr, x + px(o) - px(2), y1 - px(2), px(4), px(4), px(2), c); }); });
+		button("k--1", 0.34, neighbours.prev || "Previous", function() { step(-1); }, function(x, y1, c) { twoArrows(gr, x, y1, -1, px(1.35), c); });
+		button("k-play", 0.5, going ? "Pause" : "Play", function() { fb.PlayOrPause(); }, function(x, y1, c) { smallIcon(gr, going ? "pause" : "play", x, y1, px(1.9), c); });
+		button("k-1", 0.66, neighbours.next || "Next", function() { step(1); }, function(x, y1, c) { twoArrows(gr, x, y1, 1, px(1.35), c); });
+		button("k-find", 0.785, "Search your library", function() { setCompact(false); setTimeout(function() { if(!page) showHome(); seek.text = ""; focusOn(seek); window.Repaint(); }, 500); }, function(x, y1, c) { gr.SetSmoothingMode(2); gr.DrawEllipse(x - px(7), y1 - px(7), px(10), px(10), 1.8 * px(1), c); gr.DrawLine(x + px(2), y1 + px(2), x + px(7), y1 + px(7), 2.2 * px(1), c); gr.SetSmoothingMode(0); });
+		var lx = at(0.905), lw = px(36), lh = px(28), lit = small.list && small.view != "lyrics";
+		shape(gr, lx - lw / 2, cy1 - lh / 2, lw, lh, px(5), lit ? GetGrey(dark ? 60 : 214) : GetGrey(dark ? 84 : 254), lit ? GetGrey(dark ? 74 : 232) : GetGrey(dark ? 62 : 226), GetGrey(dark ? 26 : 160));
+		zone("k-list", lx - lw / 2, cy1 - lh / 2, lw, lh, null, {tip: small.list ? "Show the cover" : "Up Next", click: function() { setSmallPane("queue"); }});
+		[-5, 0, 5].forEach(function(o) { gr.FillSolidRect(lx - px(9), cy1 + px(o) - px(0.5), px(2), Math.max(1, px(1.6)), ink); gr.FillSolidRect(lx - px(4), cy1 + px(o) - px(0.5), px(13), Math.max(1, px(1.6)), ink); });
 	}
 	function skinTitle(gr, x, y, w, box) { // the name of a part of the home page, large
 		var name = {all: "Home", mixes: "Mixes", artists: "Artists", albums: "Albums", browse: "Browse", discover: "New", radio: "Radio"}[homeTab] || "Home", big = skinNow == "apple", h = px(big ? 52 : 44);
@@ -7511,8 +7927,9 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		button("k-queue", r, rightView == "queue", "Queue", function() { setRight("queue"); }, icon("list", 0.6));
 		button("k-lyr", r - px(36), !!self.lyricsArea, "Lyrics and visualizer", function() { toggleLyrics(!self.lyricsArea); }, icon("words", 0.62));
 		button("k-eq", r - px(72), !!eq.on, "Equalizer", openEqualizer, function(x, y, ink) { [[-5, 2], [0, -3], [5, 1]].forEach(function(p) { gr.FillSolidRect(x + px(p[0]), y - px(6), 1, px(12), ink); gr.FillSolidRect(x + px(p[0]) - px(2), y + px(p[1]), px(4) + 1, px(3), ink); }); });
+		button("k-mini", r - px(144), false, "Compact player", function() { setCompact(true); }, function(x, y, ink) { sideIcon(gr, "mini", x - px(7), y - px(7), px(14), ink); });
 		button("k-dj", r - px(108), !!djNow(), djNow() ? "Another set" : "DJ", djFresh, function(x, y, ink) { sideIcon(gr, "dj", x - px(7), y - px(7), px(14), ink); });
-		text(gr, classicSize(), fonts.normal, dark ? GetGrey(225) : GetGrey(40), f.x + px(156), f.y, f.w - px(312), f.h, DT_CENTER);
+		text(gr, classicSize(), fonts.normal, dark ? GetGrey(225) : GetGrey(40), f.x + px(190), f.y, f.w - px(380), f.h, DT_CENTER);
 	}
 	function classicRow() { return Math.max(px(22), Math.round(fonts.size * 1.75)); }
 	function classicFlowing() { return skinNow == "classic" && classic.view == "flow" && !!page && !page.query && page.source.type == "all" && flow.of === classic.albums; }
@@ -7615,10 +8032,13 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		text(gr, e.name, fonts.semi, col.text, x, cy - th, px1 - x - px(6), th);
 		text(gr, e.type == "album" ? [e.sub, yearOf(e.tracks[0]) || ""].filter(Boolean).join(" \u2022 ") : describe(e) || page.tracks.length + (page.tracks.length == 1 ? " song" : " songs"), fonts.small, col.sub, x, cy, px1 - x - px(6), th);
 	}
-	function drawSkin(gr, name) { // top or foot
+	function drawSkin(gr, name, alone) { // top or foot
 		partNow = name;
-		if(name == "top" && self.skinTop) (skinNow == "apple" ? drawAppleTop : drawClassicTop)(gr, self.skinTop);
-		if(name == "foot" && self.skinFoot) drawClassicFoot(gr, self.skinFoot);
+		try {
+			if(name == "bar" && self.skinBar) drawAppleBar(gr, alone);
+			if(name == "top" && self.skinTop) (skinNow == "apple" ? drawAppleTop : drawClassicTop)(gr, self.skinTop);
+			if(name == "foot" && self.skinFoot) drawClassicFoot(gr, self.skinFoot);
+		} catch(e) { console.log("Eole " + name + ": " + e); } // the rest of the window stays usable
 		partNow = "";
 	}
 
@@ -8388,7 +8808,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	/* ---------- updates ----------
 	   Two places: the Downloads folder, and the releases of a repository on GitHub when one is set. Nothing is installed without a click.
 	   Windows cannot replace a component that is in use, so a small script does it after foobar2000 has closed, and starts it again. */
-	var VERSION = 39, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
+	var VERSION = 40, UPDATE_DIR = fb.ProfilePath + "wsh-data\\eole-update\\", news = {found: null, busy: "", said: "", hidden: 0, looking: 0, asked: false, repo: window.GetProperty("UPDATE from GitHub", "MiguelCarloKua/Eole-foobar-theme"), auto: window.GetProperty("UPDATE automatic", true)};
 	function downloadsFolder() {
 		var shell = null, path = "", bare = function(v) { return String(v).replace(/\u0000/g, ""); }; // a stray end mark can stick to these names
 		try { shell = new ActiveXObject("WScript.Shell"); path = bare(shell.ExpandEnvironmentStrings(bare(shell.RegRead("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\{374DE290-123F-4565-9164-39C4925E467B}")))); } catch(e) {}
@@ -8555,8 +8975,10 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	setTimeout(limits, 500);
 	function drawMain(gr) {
 		var f = self.frame;
+		lens.stamp++;
 		partNow = "main";
 		if(self.page) { seen = [f.main.y, f.main.y + f.main.h]; try { drawPage(gr); } finally { seen = null; } corners(gr, f.main); }
+		else if(self.lyricsArea && immersive()) { try { drawImmersive(gr); } catch(e) { console.log("Eole player: " + e); } }
 		else if(self.lyricsArea) { drawLyricsView(gr); drawTapeHead(gr, self.lyricsArea); drawLyricsBar(gr, self.lyricsArea); if(!full) corners(gr, f.main); }
 		else if(glassOn()) { surf(gr, "page", f.main.x, f.main.y, f.main.w, f.main.h); corners(gr, f.main); }
 		else if(skinNow) gr.FillSolidRect(f.main.x, f.main.y, f.main.w, f.main.h, col.page);
@@ -8566,25 +8988,37 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 	function drawPart(gr, name) { // the drawer or the right panel, and the edge of the frame below it
 		var f = self.frame, under = f.main.y + f.main.h;
 		partNow = name;
+		var below1 = function(p) { // rows may have run over its end
+			if(skinNow != "apple" || !p || immersive()) return;
+			var y = p.y + p.h, h = window.Height - y;
+			surf(gr, "frame", p.x - px(8), y, p.w + px(16), h);
+			if(!light) { gr.PushClip(p.x - px(8), y, p.w + px(16), h); softShadow(gr, p, px(16), px(8), dark ? 0.4 : 0.1); gr.PopClip(); }
+		};
 		if(name == "drawer") {
 			drawDrawer(gr);
+			below1(self.drawer);
 			if(self.drawer) { corners(gr, self.drawer); surf(gr, "frame", 0, under, window.Width, window.Height - under); }
 		} else {
 			drawRight(gr);
+			below1(self.right);
 			if(self.right && self.right.x + self.right.w > window.Width) corners(gr, {x: self.right.x, y: self.right.y, w: self.right.w, h: self.right.h});
 			else if(self.right) { corners(gr, self.right); surf(gr, "frame", 0, under, window.Width, window.Height - under); }
 		}
 		partNow = "";
 	}
 	function drawParts(gr, list) {
-		var kept = zones, covers1 = coverQueue, photos1 = photoQueue, known = {}, began = Date.now(), rank = {main: 0, flow: 0.5, drawer: 1, right: 2, top: 2.4, foot: 2.6};
+		if(list.main && !imm.wide && self.lyricsArea && immersive()) { try { if(immOnlyWords(gr)) { loadCovers(); return; } } catch(e) { console.log("Eole player: " + e); } }
+		imm.wide = false;
+		var kept = zones, covers1 = coverQueue, photos1 = photoQueue, known = {}, began = Date.now(), rank = {main: 0, flow: 0.5, drawer: 1, right: 2, top: 2.4, foot: 2.6, bar: 2.8};
 		if(list.main) list.flow = true; // is part of it
+		if((list.main || list.flow) && self.skinBar) list.bar = true; // it shows what is below
 		zones = []; coverQueue = []; photoQueue = [];
 		if(list.main) drawMain(gr); else if(list.flow && flowing()) drawFlowStage(gr);
 		if(list.drawer) drawPart(gr, "drawer");
 		if(list.right) drawPart(gr, "right");
 		if(list.top) drawSkin(gr, "top");
 		if(list.foot) drawSkin(gr, "foot");
+		if(list.bar) drawSkin(gr, "bar", !list.main);
 		// clickable places of the other panels stay, in the order a whole picture gives them
 		zones = kept.filter(function(z) { return !list[z.part]; }).concat(zones).map(function(z, i) { return [z, i]; }).sort(function(a, b) { var x = a[0].part in rank ? rank[a[0].part] : 3, y = b[0].part in rank ? rank[b[0].part] : 3; return x - y || a[1] - b[1]; }).map(function(z) { return z[0]; });
 		coverQueue.forEach(function(j) { known[j.key] = true; });
@@ -8614,7 +9048,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 			if(glass.key === was && glass.baked === baked) { drawParts(gr, list); return; }
 			window.Repaint(); // another background: everything follows
 		}
-		whole = false;
+		whole = false; imm.wide = false;
 		if(motion) { drawMotion(gr); whole = true; } else this.scene(gr);
 	};
 	this.scene = function(gr, bare) {
@@ -8632,6 +9066,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		surf(gr, "frame", 0, 0, window.Width, window.Height);
 		if(small.on) { drawCompact(gr); loadCovers(); return; }
 		drawMain(gr);
+		if(skinNow == "apple" && !immersive() && !light) [this.drawer, this.right].forEach(function(p) { if(p) softShadow(gr, p, px(16), px(8), dark ? 0.4 : 0.1); });
 		// the page is painted without limits below, so the frame closes it again
 		var under = f.main.y + f.main.h;
 		surf(gr, "frame", 0, under, window.Width, window.Height - under);
@@ -8639,7 +9074,7 @@ if(phone()) { drawField(gr, "q-seek", x, y, w - px(40), px(38), seek, "Artists, 
 		if(creating && skinNow) creating = false;
 		if(creating && !bare && this.drawer) drawCreateMenu(gr, this.drawer, 0, this.drawer.y + px(44));
 		drawPart(gr, "right");
-		if(skinNow && !full) { drawSkin(gr, "top"); drawSkin(gr, "foot"); }
+		if(skinNow) { drawSkin(gr, "top"); drawSkin(gr, "foot"); drawSkin(gr, "bar"); }
 		if(phone() && !full) drawNav(gr);
 		drawBanner(gr);
 		if(modal && modal.form) this.formTop = modal;
