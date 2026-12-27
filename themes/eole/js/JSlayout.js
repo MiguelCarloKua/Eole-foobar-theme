@@ -201,7 +201,7 @@ if (typeof window !== 'undefined' && typeof eoleContainer !== 'undefined') {
             s.filters_panel_ratio = playlistSplitter.ratio;
         if (sidebarCoverMetrics) s.sidebar_cover_metrics = sidebarCoverMetrics;
         if (shell) {
-            s.full_lyrics = s.layout_state === 0 && (shell.fullLyrics() && !shell.immersive() || shell.compactOn());
+            s.full_lyrics = s.layout_state === 0 && (shell.fullLyrics() && !shell.immersive() && !shell.skinned() || shell.compactOn());
             s.skin = s.layout_state === 0 && !s.full_lyrics ? shell.skin() : (shell.skin(), null);
             s.edge_px = s.layout_state === 0 && !s.skin && shell.filled() ? EoleScaling.scale(4) : 0; // room for the mouse to take the lower edge
             s.nav_px = s.layout_state === 0 && !s.full_lyrics ? shell.navHeight() : 0;
